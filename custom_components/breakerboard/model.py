@@ -9,9 +9,11 @@ import json
 import re
 
 MAX_BYTES = 2_000_000
+SCHEMA_VERSION = 2
 ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 ENTITY_ID = re.compile(r"^[a-z_][a-z0-9_]*\.[a-z0-9_]+$")
 PHOTO_ID = re.compile(r"^[0-9a-f]{64}$")
+AREA_ID = re.compile(r"^[a-z0-9_]{1,255}$")
 KINDS = {"outlet", "light", "switch", "appliance", "equipment", "other"}
 
 
@@ -24,7 +26,7 @@ class RevisionConflict(ValueError):
 
 
 def empty_document():
-    return {"schema_version": 1, "revision": 0, "panels": []}
+    return {"schema_version": SCHEMA_VERSION, "revision": 0, "panels": []}
 
 
 def _check(ok, message):
@@ -53,7 +55,7 @@ def _int(value, field, minimum, maximum):
 def validate_document(document):
     """Validate every field, placement, date and ID; return a detached copy."""
     _keys(document, {"schema_version", "revision", "panels"})
-    _check(type(document["schema_version"]) is int and document["schema_version"] == 1,
+    _check(type(document["schema_version"]) is int and document["schema_version"] == SCHEMA_VERSION,
            "Unsupported directory version")
     _int(document["revision"], "Revision", 0, 2**53 - 1)
     _check(isinstance(document["panels"], list) and len(document["panels"]) <= 50,
@@ -113,7 +115,7 @@ def validate_document(document):
                    "Use at most 300 fixtures per circuit")
             for fixture in fixtures:
                 _keys(fixture, {"id", "room", "name", "kind", "notes"},
-                      {"device_id", "entity_id", "photo_id"})
+                      {"device_id", "entity_id", "photo_id", "area_id"})
                 identifier(fixture["id"])
                 _text(fixture["room"], "Room", required=True)
                 _text(fixture["name"], "Fixture name", required=True)
@@ -121,7 +123,7 @@ def validate_document(document):
                        "Unknown fixture type")
                 _text(fixture["notes"], "Fixture notes", 2000)
                 for field, pattern, maximum in (("device_id", ID, 64), ("entity_id", ENTITY_ID, 255),
-                                                ("photo_id", PHOTO_ID, 64)):
+                                                ("photo_id", PHOTO_ID, 64), ("area_id", AREA_ID, 255)):
                     if field in fixture:
                         _text(fixture[field], field, maximum)
                         _check(not fixture[field] or pattern.fullmatch(fixture[field]) is not None,
@@ -132,6 +134,26 @@ def validate_document(document):
         raise InvalidDirectory("Directory is not valid JSON") from err
     _check(size <= MAX_BYTES, "Directory exceeds the 2 MB limit")
     return deepcopy(document)
+
+
+def migrate_document(document, areas):
+    """Upgrade a version 1 directory. A room links to an area only when exactly one name matches."""
+    if not isinstance(document, dict) or document.get("schema_version") != 1:
+        return document
+    plain = validate_document(document | {"schema_version": SCHEMA_VERSION})
+    names = {}
+    for area_id, name in areas.items():
+        if isinstance(area_id, str) and AREA_ID.fullmatch(area_id) and isinstance(name, str) and name.strip():
+            names.setdefault(name.strip().lower(), []).append(area_id)
+    linked = deepcopy(plain)
+    for fixture in (f for p in linked["panels"] for c in p["circuits"] for f in c["fixtures"]):
+        _check("area_id" not in fixture, "Unknown fields")
+        if len(ids := names.get(fixture["room"].strip().lower(), [])) == 1:
+            fixture["area_id"] = ids[0]
+    try:
+        return validate_document(linked)
+    except InvalidDirectory:
+        return plain  # Links would exceed the size limit; every room stays text.
 
 
 def referenced_photos(document):
@@ -148,9 +170,11 @@ class DirectoryRepository:
         self.document = empty_document()
         self.lock = asyncio.Lock()
 
-    async def load(self):
+    async def load(self, areas=None):
+        """Migrate in memory only; the stored original is replaced on the next save."""
         saved = await self.store.async_load()
-        self.document = validate_document(saved) if saved is not None else empty_document()
+        self.document = (validate_document(migrate_document(saved, areas or {}))
+                         if saved is not None else empty_document())
 
     def read(self):
         return deepcopy(self.document)

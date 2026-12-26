@@ -7,7 +7,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.storage import Store
-from homeassistant.helpers import device_registry, entity_registry
+from homeassistant.helpers import area_registry, device_registry, entity_registry
 
 try:  # Home Assistant migrated its schema library; support both APIs.
     import probatio as schema
@@ -34,7 +34,7 @@ async def async_setup(hass, config):
 async def async_setup_entry(hass, entry):
     """Load shared storage and add a sidebar page automatically."""
     repository = DirectoryRepository(Store(hass, 1, f"{DOMAIN}.directory"))
-    await repository.load()
+    await repository.load(_areas(hass))
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_PATH,
@@ -54,6 +54,11 @@ async def async_unload_entry(hass, entry):
     frontend.async_remove_panel(hass, PANEL_PATH)
     async_dispatcher_send(hass, SIGNAL_UPDATED, -1)
     return True
+
+
+def _areas(hass):
+    """Rooms link to areas by ID; names are matched only when upgrading a version 1 directory."""
+    return {area.id: area.name for area in area_registry.async_get(hass).async_list_areas()}
 
 
 def _repository(hass, connection, msg):

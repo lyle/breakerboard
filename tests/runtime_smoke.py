@@ -20,7 +20,7 @@ from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.bootstrap import async_from_config_dict
 from homeassistant.core import HomeAssistant
 from homeassistant import loader
-from homeassistant.helpers import device_registry, entity_registry
+from homeassistant.helpers import area_registry, device_registry, entity_registry
 from homeassistant.helpers.storage import Store
 from unittest.mock import patch
 import os
@@ -51,6 +51,7 @@ async def run():
                 "spaces": 30, "main_amps": 0, "circuits": [{"id": "legacy-circuit", "slot": 1, "poles": 1, "tandem": "", "amps": 15,
                 "name": "Original lights", "notes": "", "verified": "", "fixtures": [{"id": "legacy-fixture", "room": "Office", "name": "Original outlet", "kind": "outlet", "notes": ""}]}]}]}
             await Store(hass, 1, "breakerboard.directory").async_save(legacy)
+            office = area_registry.async_get(hass).async_create("Office")
             result = await hass.config_entries.flow.async_init("breakerboard", context={"source": "user"})
             assert result["type"] == "form", result
             result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
@@ -82,7 +83,10 @@ async def run():
                 read = await ws.receive_json()
                 assert read["success"] and read["result"]["can_edit"], read
                 doc = read["result"]["document"]
-                assert doc == legacy, "An existing pre-photo directory changed during setup"
+                migrated = deepcopy(legacy) | {"schema_version": 2}
+                migrated["panels"][0]["circuits"][0]["fixtures"][0]["area_id"] = office.id
+                assert doc == migrated, "An existing version 1 directory did not link its room to the area"
+                assert await Store(hass, 1, "breakerboard.directory").async_load() == legacy, "Loading rewrote storage"
                 await watch.send_json({"id": 1, "type": "breakerboard/subscribe"})
                 assert (await watch.receive_json())["success"]
                 assert (await watch.receive_json())["event"]["revision"] == 0
@@ -134,7 +138,7 @@ async def run():
                 enhanced["panels"][0]["circuits"] = [{"id": "photo-circuit", "slot": 1, "poles": 1, "tandem": "", "amps": 15,
                     "name": "Photo circuit", "notes": "", "verified": "", "power_entity_id": "sensor.lab_circuit_power", "fixtures": [
                     {"id": "photo-fixture", "room": "Office", "name": "Desk plug", "kind": "outlet", "notes": "",
-                     "device_id": device.id, "entity_id": entity.entity_id, "photo_id": photo_id}]}]
+                     "area_id": office.id, "device_id": device.id, "entity_id": entity.entity_id, "photo_id": photo_id}]}]
                 await ws.send_json({"id": 8, "type": "breakerboard/save", "document": enhanced})
                 enhanced_saved = await ws.receive_json()
                 assert enhanced_saved["success"], enhanced_saved
@@ -161,12 +165,13 @@ async def run():
                 await ws.close()
                 await watch.close()
             stored = hass.data["breakerboard"]["repository"].read()
+            area_registry.async_get(hass).async_update(office.id, name="Home office")
             assert await hass.config_entries.async_unload(entry.entry_id)
             assert not hass.data["breakerboard"]["active"]
             assert await hass.config_entries.async_setup(entry.entry_id)
             assert hass.data["breakerboard"]["repository"].read() == stored
             assert hass.data["breakerboard"]["photos"].get(photo_id) == canonical["result"]["data"]
-            print("PASS: live HA setup, legacy Store loading, authenticated photo upload/read/restore, viewer photo permissions, device/entity inventory, optional circuit monitors, save conflicts and persistence")
+            print("PASS: live HA setup, legacy Store loading and area migration, authenticated photo upload/read/restore, viewer photo permissions, device/entity inventory, optional circuit monitors, save conflicts and persistence")
         finally:
             await hass.async_stop(force=True)
 

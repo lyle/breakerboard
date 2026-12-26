@@ -24,7 +24,7 @@ test("a portable backup includes exactly its referenced photos",()=>{
 });
 test("text-only exports keep the original directory format",()=>{
   const backup=makeBackup(sample);
-  assert.equal(backup.schema_version,1);
+  assert.equal(backup.schema_version,2);
   assert.deepEqual(parseBackup(backup).photos,{});
 });
 test("device and entity links are searchable; duplicates do not inherit mappings",()=>{
@@ -49,4 +49,14 @@ test("sensor selection rejects mismatched units and invalid readings",()=>{
   assert.ok(!monitorCompatible("sensor.energy",{...energy,attributes:{device_class:"energy",unit_of_measurement:"W"}},"power"));
   assert.equal(monitorReading({"sensor.energy":energy},"sensor.energy","power"),"Check sensor units");
   assert.equal(monitorReading({"sensor.energy":{...energy,state:"not a number"}},"sensor.energy","energy"),"Check sensor units");
+});
+test("an export from before area links can be imported",()=>{
+  const old={...structuredClone(sample),schema_version:1}, id="a".repeat(64);
+  old.panels[0].circuits[0].fixtures[0].photo_id=id;
+  const room=old.panels[0].circuits[0].fixtures[0].room, bundle={format:"breakerboard-backup",backup_version:1,document:old,photos:{[id]:"/9j/AAAA"}};
+  const imported=parseBackup(bundle,{area_1:room});
+  assert.equal(imported.document.schema_version,2);
+  assert.equal(imported.document.panels[0].circuits[0].fixtures[0].area_id,"area_1");
+  assert.equal(imported.photos[id],"/9j/AAAA");
+  assert.equal(parseBackup(old).document.schema_version,2);
 });

@@ -95,7 +95,7 @@ type: custom:breakerboard-card
 5. Choose **Save breaker**. Changes are saved to Home Assistant automatically.
 6. Use **Find a breaker** or **Rooms** when you need to locate a circuit.
 
-For faster setup, open **Check labels → Review next circuit**. In the breaker editor, expand **Add numbered fixtures in a batch** to create a set such as Outlet #1–#6. Numbering continues across circuits in the same room; explicit duplicate numbers are rejected. Room fields suggest previously used room names and Home Assistant areas. **Duplicate fixture** preserves its type and notes while assigning a fresh name and ID.
+For faster setup, open **Check labels → Review next circuit**. In the breaker editor, expand **Add numbered fixtures in a batch** to create a set such as Outlet #1–#6. Numbering continues across circuits in the same room; explicit duplicate numbers are rejected. Room fields suggest previously used room names and Home Assistant areas. A room named after a Home Assistant area is linked to that area by ID and shows its current name, so renaming the area keeps the link; other rooms stay as text. **Duplicate fixture** preserves its type and notes while assigning a fresh name and ID.
 
 Changing a circuit assignment or adding, removing or editing mapped fixtures clears its previous verification date. After checking the mapping, choose **I checked this today**. **Apply & next unchecked** saves the change and moves to another pending circuit.
 
@@ -171,6 +171,11 @@ bundles are limited to 64 MiB; use a full Home Assistant backup for larger photo
 collections. Legacy 0.1/0.2 directories still load and import. New link fields and
 photo bundles need version 0.3 or later; restore a pre-upgrade backup before
 downgrading to an older version.
+
+Directories saved before area links (schema version 1) are upgraded when they are
+loaded or imported. A room is linked only when exactly one area has the same name,
+ignoring case and outer spaces; unmatched or ambiguous rooms stay as text, and room
+text is never removed. Storage keeps the original until the next save.
 
 Older directories using a `source_circuits.json` array can be converted locally:
 

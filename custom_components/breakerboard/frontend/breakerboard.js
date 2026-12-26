@@ -1,5 +1,5 @@
 import {escapeHTML as h, uid, label, rooms, matches, validate, kinds, printHTML,
-  roomNames, numberedFixtures, copyFixture, needsVerification, localDate, printPresets, printOptions} from "./core.js?v=0.4.3";
+  roomNames, numberedFixtures, copyFixture, needsVerification, localDate, printPresets, printOptions, areaFor, areaRooms} from "./core.js?v=0.4.3";
 import {photoIds,makeBackup,parseBackup,preparePhoto,monitorCompatible,monitorReading,MAX_BACKUP_BYTES} from "./media.js?v=0.4.3";
 
 const styleURL = new URL("./style.css?v=0.4.3", import.meta.url).href;
@@ -82,7 +82,7 @@ class BreakerBoard extends HTMLElement {
     this.loading = true;
     try {
       const result = await this._hass.callWS({type:"breakerboard/get"});
-      this.doc = validate(result.document); this.canEdit = result.can_edit;
+      this.doc = areaRooms(validate(result.document),this.areaNames()); this.canEdit = result.can_edit;
       this.pendingPhotos={};
       if(this.canEdit) {
         try { this.inventory=await this._hass.callWS({type:"breakerboard/inventory"}); this.inventoryError=""; }
@@ -94,6 +94,7 @@ class BreakerBoard extends HTMLElement {
     } catch(err) { this.message = `Could not load BreakerBoard: ${err.message || err}`; }
     finally { this.loading = false; if(this.isConnected) this.render(); }
   }
+  areaNames() { return Object.fromEntries(Object.entries(this._hass?.areas || {}).map(([id,a])=>[id,a?.name])); }
   get selectedPanel() { return this.doc?.panels.find(p => p.id === this.panelId); }
   get editable() { return this.canEdit && !this.config?.read_only; }
   showMessage() {
@@ -438,7 +439,9 @@ class BreakerBoard extends HTMLElement {
       optional(c,`${kind}_entity_id`,id);
     }
     c.fixtures.forEach((f,i)=>{
+      const previous={room:f.room,area_id:f.area_id};
       Object.assign(f,{room:data.get(`room-${i}`),name:data.get(`fixture-${i}`),kind:data.get(`kind-${i}`),notes:data.get(`fixture-notes-${i}`)});
+      optional(f,"area_id",areaFor(f.room,this.areaNames(),previous));
       const entity=String(data.get(`entity-${i}`) || "").trim(), device=String(data.get(`device-${i}`) || "");
       const known=this.inventory.entities.find(e=>e.entity_id===entity);
       if(device && known?.device_id && device!==known.device_id) throw new Error("The selected entity belongs to a different Home Assistant device.");
@@ -506,7 +509,7 @@ class BreakerBoard extends HTMLElement {
         if(result.photo_id!==id) throw new Error("Restored photo ID does not match its backup.");
       }
       const result=await this._hass.callWS({type:"breakerboard/save",document:candidate});
-      this.doc=validate(result.document); this.undoSnapshot=this.savedSnapshot || null; this.savedSnapshot=clone(this.doc); this.canEdit=result.can_edit; this.dirty=false; this.pendingPhotos={}; this.message="Directory saved.";
+      this.doc=areaRooms(validate(result.document),this.areaNames()); this.undoSnapshot=this.savedSnapshot || null; this.savedSnapshot=clone(this.doc); this.canEdit=result.can_edit; this.dirty=false; this.pendingPhotos={}; this.message="Directory saved.";
     } catch(err) { this.message=err.message || String(err); }
     finally { this.busy=false; this.render(); }
   }
@@ -525,7 +528,7 @@ class BreakerBoard extends HTMLElement {
     try {
       if(!file) return;
       if(file.size>MAX_BACKUP_BYTES) throw new Error("Backup exceeds 64 MB.");
-      const imported=parseBackup(JSON.parse(await file.text())), candidate=imported.document;
+      const imported=parseBackup(JSON.parse(await file.text()),this.areaNames()), candidate=areaRooms(imported.document,this.areaNames());
       if(!confirm("Replace this directory with the imported backup? Changes remain unsaved until you choose Save changes.")) return;
       candidate.revision=this.doc.revision;
       this.doc=candidate;this.pendingPhotos=imported.photos; this.panelId=candidate.panels[0]?.id; this.dirty=true; this.message="Backup imported. Review it, then Save changes."; this.render();

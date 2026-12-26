@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {sample} from "../demo/sample.js";
 import {escapeHTML, label, matches, validate, printHTML, allFixtures, roomNames,
-  numberedFixtures, copyFixture, needsVerification, localDate, printOptions, uid} from "../custom_components/breakerboard/frontend/core.js";
+  numberedFixtures, copyFixture, needsVerification, localDate, printOptions, uid, areaFor, migrate, areaRooms} from "../custom_components/breakerboard/frontend/core.js";
 
 test("generic demo has valid full, paired and tandem breakers",()=>{
   validate(sample);
@@ -97,4 +97,41 @@ test("IDs also work on local HTTP URLs without randomUUID",()=>{
   Object.defineProperty(crypto,"randomUUID",{value:undefined,configurable:true});
   try { assert.match(uid(),/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/); }
   finally { if(descriptor) Object.defineProperty(crypto,"randomUUID",descriptor); else delete crypto.randomUUID; }
+});
+
+const areas={lanai:"Lanai",kitchen:"Kitchen",den:"Den",den_2:" den"};
+const roomsOf=d=>allFixtures(d).map(f=>[f.room,f.area_id]);
+test("version 1 rooms link to one matching area and otherwise stay text",()=>{
+  const old={...structuredClone(sample),schema_version:1}, f=old.panels[0].circuits[0].fixtures;
+  f.splice(0,f.length,{id:"a",room:" lanai ",name:"Outlet",kind:"outlet",notes:""},{id:"b",room:"DEN",name:"Light",kind:"light",notes:""},{id:"c",room:"Garage",name:"Plug",kind:"outlet",notes:""});
+  const before=structuredClone(old), migrated=migrate(old,areas);
+  assert.deepEqual(old,before);
+  assert.equal(migrated.schema_version,2);
+  assert.deepEqual(roomsOf(migrated).slice(0,3),[[" lanai ","lanai"],["DEN",undefined],["Garage",undefined]]);
+  assert.deepEqual(roomsOf(migrate(old)),roomsOf(old));
+  f[0].area_id="lanai"; assert.throws(()=>migrate(old,areas),/fixture fields/);
+});
+test("current directories are not relinked",()=>{
+  const d=structuredClone(sample); d.panels[0].circuits[0].fixtures[0].area_id="lanai";
+  assert.equal(migrate(d,areas),d);
+  assert.equal(validate(d),d);
+});
+test("a renamed area keeps its link and shows the new name",()=>{
+  const d=structuredClone(sample), f=d.panels[0].circuits[0].fixtures[0];
+  Object.assign(f,{room:"Lanai",area_id:"lanai"});
+  areaRooms(d,{lanai:"Patio"});
+  assert.equal(f.room,"Patio");
+  assert.equal(areaFor(f.room,{lanai:"Patio"},f),"lanai");
+  assert.equal(areaFor("Patio",{lanai:"Patio",patio:"Patio"},f),"lanai");
+  assert.equal(areaFor("Patio",{},f),"lanai");
+  assert.equal(areaFor("Garage",{lanai:"Patio"},f),"");
+  assert.equal(areaFor("Den",areas),"");
+  assert.equal(areaFor("kitchen",areas),"kitchen");
+});
+test("malformed area IDs are rejected",()=>{
+  for(const bad of ["Lanai","living room","../lanai","lanai.x","a".repeat(256),5,null]) {
+    const d=structuredClone(sample); d.panels[0].circuits[0].fixtures[0].area_id=bad;
+    assert.throws(()=>validate(d),/area ID/);
+  }
+  assert.equal(areaFor("Bad",{"Bad Area":"Bad"}),"");
 });

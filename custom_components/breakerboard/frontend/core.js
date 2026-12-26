@@ -1,5 +1,6 @@
 /* Original directory UI and data helpers. No runtime dependencies or remote assets. */
 export const kinds = ["outlet", "light", "switch", "appliance", "equipment", "other"];
+const areaPattern = /^[a-z0-9_]{1,255}$/, same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 export const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g,
   char => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[char]);
 export const uid = () => {
@@ -86,7 +87,7 @@ export function validate(document) {
     && expected.every(k=>Object.hasOwn(o,k)) && Object.keys(o).every(k=>expected.includes(k) || optional.includes(k));
   const entity = id => text(id,255) && (!id || /^[a-z_][a-z0-9_]*\.[a-z0-9_]+$/.test(id));
   check(keys(document, ["schema_version", "revision", "panels"]), "Invalid directory file.");
-  check(document.schema_version === 1 && integer(document.revision,0,Number.MAX_SAFE_INTEGER), "Unsupported directory version.");
+  check(document.schema_version === 2 && integer(document.revision,0,Number.MAX_SAFE_INTEGER), "Unsupported directory version.");
   check(Array.isArray(document.panels) && document.panels.length <= 50, "Use at most 50 panels.");
   const ids = new Set();
   const id = s => { check(typeof s === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(s) && !ids.has(s), "Invalid or duplicate ID."); ids.add(s); };
@@ -113,15 +114,40 @@ export function validate(document) {
       }
       check(Array.isArray(c.fixtures) && c.fixtures.length <= 300, "Too many fixtures.");
       for(const f of c.fixtures) {
-        check(keys(f,["id","room","name","kind","notes"],["device_id","entity_id","photo_id"]), "Invalid fixture fields."); id(f.id);
+        check(keys(f,["id","room","name","kind","notes"],["device_id","entity_id","photo_id","area_id"]), "Invalid fixture fields."); id(f.id);
         check(text(f.room,200,true) && text(f.name,200,true) && kinds.includes(f.kind) && text(f.notes,2000), "Each fixture needs a room and name.");
         if(Object.hasOwn(f,"entity_id")) check(entity(f.entity_id), "Invalid entity ID.");
         if(Object.hasOwn(f,"device_id")) check(text(f.device_id,64) && (!f.device_id || /^[a-zA-Z0-9_-]{1,64}$/.test(f.device_id)), "Invalid device ID.");
         if(Object.hasOwn(f,"photo_id")) check(text(f.photo_id,64) && (!f.photo_id || /^[0-9a-f]{64}$/.test(f.photo_id)), "Invalid photo ID.");
+        if(Object.hasOwn(f,"area_id")) check(text(f.area_id,255) && (!f.area_id || areaPattern.test(f.area_id)), "Invalid area ID.");
       }
     }
   }
   check(new TextEncoder().encode(JSON.stringify(document)).length <= 2000000, "Directory exceeds 2 MB.");
+  return document;
+}
+
+// Areas are {area_id: name}. A room links to an area only when exactly one area name matches.
+export function areaFor(room, areas={}, previous={}) {
+  const named = id => typeof areas[id]==="string" && areas[id].trim() && same(areas[id],room), kept = previous.area_id;
+  // An existing link stays while the room still shows its area, or its last known name if the area is unavailable.
+  if(kept && (Object.hasOwn(areas,kept) ? named(kept) : same(previous.room,room))) return kept;
+  const ids=Object.keys(areas).filter(id=>areaPattern.test(id) && named(id));
+  return ids.length===1 ? ids[0] : "";
+}
+// Version 1 rooms were text only. Area IDs are added here, never in place.
+export function migrate(document, areas={}) {
+  if(document?.schema_version !== 1) return document;
+  const plain=validate({...structuredClone(document),schema_version:2}), linked=structuredClone(plain);
+  for(const f of allFixtures(linked)) {
+    if(Object.hasOwn(f,"area_id")) throw new Error("Invalid fixture fields.");
+    const area=areaFor(f.room,areas); if(area) f.area_id=area;
+  }
+  try { return validate(linked); } catch { return plain; } // Links would exceed the size limit; rooms stay text.
+}
+// Linked rooms show the area's current name; the stored name is a fallback outside Home Assistant.
+export function areaRooms(document, areas={}) {
+  for(const f of allFixtures(document)) if(f.area_id && typeof areas[f.area_id]==="string" && areas[f.area_id].trim()) f.room=areas[f.area_id].trim().slice(0,200);
   return document;
 }
 
