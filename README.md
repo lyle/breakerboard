@@ -175,7 +175,13 @@ downgrading to an older version.
 Directories saved before area links (schema version 1) are upgraded when they are
 loaded or imported. A room is linked only when exactly one area has the same name,
 ignoring case and outer spaces; unmatched or ambiguous rooms stay as text, and room
-text is never removed. Storage keeps the original until the next save.
+text is never removed. Storage keeps the original until the next save. To upgrade
+an exported file outside Home Assistant, pass a copy of `.storage/core.area_registry`
+or a JSON object such as `{"lanai": "Lanai"}`:
+
+```bash
+python3 scripts/migrate_room_areas.py /path/backup.json /path/areas.json /path/new-backup.json
+```
 
 Older directories using a `source_circuits.json` array can be converted locally:
 

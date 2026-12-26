@@ -5,6 +5,9 @@ from copy import deepcopy
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 spec = importlib.util.spec_from_file_location("model", Path(__file__).resolve().parents[1] / "custom_components/breakerboard/model.py")
@@ -131,6 +134,26 @@ class MigrationTests(unittest.TestCase):
             extra.append(fixture("Garage", f"g-{len(extra)}", notes="x" * min(2000, gap - 150)))
         migrated = model.migrate_document(old, AREAS)
         self.assertEqual(migrated, old | {"schema_version": 2})
+
+    def test_old_export_migrates_with_script(self):
+        old = document(circuit(fixtures=[fixture("Lanai", 1, photo_id="a" * 64), fixture("Garage", 2)]), version=1)
+        bundle = {"format": "breakerboard-backup", "backup_version": 1, "document": old, "photos": {"a" * 64: "/9j/AAAA"}}
+        registry = {"version": 1, "minor_version": 9, "key": "core.area_registry",
+                    "data": {"areas": [{"id": "lanai", "name": "Lanai", "aliases": []}]}}
+        script = Path(__file__).resolve().parents[1] / "scripts" / "migrate_room_areas.py"
+        with tempfile.TemporaryDirectory() as directory:
+            source, areas, target = (Path(directory) / name for name in ("old.json", "areas.json", "new.json"))
+            for path, value in ((source, bundle), (areas, registry)):
+                path.write_text(json.dumps(value))
+            run = subprocess.run([sys.executable, script, source, areas, target], capture_output=True, text=True, check=True)
+            self.assertIn("Linked 1 of 2", run.stdout)
+            self.assertIn("Garage", run.stdout)
+            result = json.loads(target.read_text())
+            self.assertEqual(result["photos"], bundle["photos"])
+            self.assertEqual([f.get("area_id") for f in result["document"]["panels"][0]["circuits"][0]["fixtures"]], ["lanai", None])
+            again = subprocess.run([sys.executable, script, source, areas, target], capture_output=True, text=True)
+            self.assertNotEqual(again.returncode, 0)
+            self.assertEqual(json.loads(target.read_text()), result)
 
 
 class MemoryStore:
