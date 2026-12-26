@@ -48,6 +48,7 @@ def bump(new: str, notes: str) -> None:
     replace(INTEGRATION / "const.py", rf'(VERSION = "){old}(")', rf"\g<1>{new}\g<2>")
     # Frontend cache keys, so browsers fetch the new files after an update.
     replace(INTEGRATION / "frontend" / "breakerboard.js", rf"\?v={old}", f"?v={new}", 3)
+    replace(INTEGRATION / "frontend" / "media.js", rf"\?v={old}", f"?v={new}")
     readme = ROOT / "README.md"
     replace(readme, rf"\?v={old}", f"?v={new}")
     replace(readme, rf"(\*\*Status: ){old}", rf"\g<1>{new}", 0)
