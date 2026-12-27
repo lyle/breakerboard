@@ -185,15 +185,15 @@ class BreakerBoard extends HTMLElement {
     const list=`<h3>Circuits</h3>${circuits.map(c=>`<button type="button" class="hardware-circuit" data-action="circuit" data-id="${h(c.id)}"><strong>${h(label(c))} · ${h(c.name)}</strong><span>${c.amps}A</span></button>`).join("") || '<p class="hint">No mapped circuits yet.</p>'}`;
     if(!this.editable) {this.openDialog(`<div class="dialog-head"><h2 id="dialog-title">${h(title)}</h2>${button("Close","cancel")}</div><p>${h(v.type)} · ${h(v.part_number||"No part number")}</p><p>${h(v.notes)}</p>${list}`,"hardware");return;}
     this.openDialog(`<form id="hardware-form"><div class="dialog-head"><div><h2 id="dialog-title">${h(title)}</h2></div>${button("Close","cancel")}</div>
-      <div class="form-grid">${field("slot","Starting space",v.slot,"number",`required min="1" max="${this.selectedPanel.spaces}"`)}<label>Hardware type<select name="hardware_type" ${locked?"disabled":""}>${[["standard","Standard"],["tandem","Tandem"],["quad","Quad"]].map(([a,t])=>option(a,t,v.type)).join("")}</select></label></div>
-      <label>Spaces (standard breaker)<select name="span" ${locked||v.type!=="standard"?"disabled":""}>${[1,2,3].map(n=>option(String(n),String(n),String(v.span))).join("")}</select></label>
+      <div class="form-grid">${field("slot","Starting space",v.slot,"number",`required min="1" max="${this.selectedPanel.spaces}"`)}<label>Hardware type<select name="hardware_type" aria-label="Hardware type" ${locked?"disabled":""}>${[["standard","Standard"],["tandem","Tandem"],["quad","Quad"]].map(([a,t])=>option(a,t,v.type)).join("")}</select></label></div>
+      <label>Spaces (standard breaker)<select name="span" aria-label="Spaces (standard breaker)" ${locked||v.type!=="standard"?"disabled":""}>${[1,2,3].map(n=>option(String(n),String(n),String(v.span))).join("")}</select></label>
       ${locked?'<p class="hint">To protect mapped circuits, type and span are locked while circuits are assigned. Moving the hardware clears their checked dates.</p>':""}
       ${field("part_number","Part number",v.part_number,"text",'maxlength="200" placeholder="Manufacturer part number"')}
       <label>Hardware notes<textarea name="hardware_notes" maxlength="5000" rows="3">${h(v.notes)}</textarea></label>
       ${exists?list:""}
       ${exists&&v.type==="tandem"&&v.slot+2<=this.selectedPanel.spaces?button("Convert to quad","promote-tandem",'class="text-button"'):""}
       ${exists&&v.type==="quad"?[[1,2],[0,3]].filter(hs=>hs.every(h=>v.circuits.some(c=>c.handles.length===1&&c.handles[0]===h))).map(hs=>button(`Combine ${handleLabel(v,hs)} as one circuit`,"combine-quad",`data-handles="${hs.join(",")}"`)).join(""):""}
-      ${exists&&available.length?`<label>Available handles<select name="new_handles">${available.map(hs=>option(hs.join(","),handleLabel(v,hs),available[0].join(","))).join("")}</select></label>${button("Add circuit","add-hardware-circuit")}`:""}
+      ${exists&&available.length?`<label>Available handles<select name="new_handles" aria-label="Available handles">${available.map(hs=>option(hs.join(","),handleLabel(v,hs),available[0].join(","))).join("")}</select></label>${button("Add circuit","add-hardware-circuit")}`:""}
       <p class="form-error" role="alert"></p><div class="dialog-actions">${exists?button("Delete physical breaker","delete-hardware",'class="danger"'):""}<button type="submit" class="primary">Save physical breaker</button></div></form>`,"hardware");
   }
   readHardwareForm() {
@@ -512,12 +512,12 @@ class BreakerBoard extends HTMLElement {
     const b=this.selectedPanel.breakers.find(b=>b.id===c.breakerId);
     if(!b)throw new Error("The physical breaker no longer exists.");
     const choices=handleSets(b.type,b.span).filter(hs=>hs.every(h=>!b.circuits.some(x=>x.id!==c.id&&x.handles.includes(h))));
-    return `<div class="form-grid">${field("amps","Breaker size (amps)",c.amps,"number",'required min="1" max="1200"')}<label>Assigned handles<select name="handles">${choices.map(hs=>option(hs.join(","),handleLabel(b,hs),c.handles.join(","))).join("")}</select></label></div><p class="hint">A tied pair is one circuit. Move the breaker body in its hardware settings.</p>`;
+    return `<div class="form-grid">${field("amps","Breaker size (amps)",c.amps,"number",'required min="1" max="1200"')}<label>Assigned handles<select name="handles" aria-label="Assigned handles">${choices.map(hs=>option(hs.join(","),handleLabel(b,hs),c.handles.join(","))).join("")}</select></label></div><p class="hint">A tied pair is one circuit. Move the breaker body in its hardware settings.</p>`;
   }
   areaField(f,i) {
     const areas=this.areaNames(), ids=Object.keys(areas).filter(id=>typeof areas[id]==="string"&&/^[a-z0-9_]{1,255}$/.test(id)).sort((a,b)=>areas[a].localeCompare(areas[b]));
     const persisted=(this.editor.originalFixtureIds.has(f.id)||this.editor.unlinkedCopies.has(f.id)), selected=f.area_id||(persisted?"":":auto:");
-    return `<label>Home Assistant area<select name="area-${i}">${option(":auto:","Match room name",selected)}${option("","Free-text room (not linked)",selected)}${f.area_id&&!ids.includes(f.area_id)?option(f.area_id,`Unavailable area · ${f.area_id}`,selected):""}${ids.map(id=>option(id,areas[id],selected)).join("")}</select></label>`;
+    return `<label>Home Assistant area<select name="area-${i}" aria-label="Home Assistant area">${option(":auto:","Match room name",selected)}${option("","Free-text room (not linked)",selected)}${f.area_id&&!ids.includes(f.area_id)?option(f.area_id,`Unavailable area · ${f.area_id}`,selected):""}${ids.map(id=>option(id,areas[id],selected)).join("")}</select></label>`;
   }
   addNumbered() {
     this.readCircuitForm();
