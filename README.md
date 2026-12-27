@@ -17,7 +17,9 @@ A free, open-source electrical panel directory for Home Assistant. Build a visua
 - Visual US-style panels with odd spaces on the left and even spaces on the right.
 - Multiple named panels, locations, main ratings and custom even space counts (2–120).
 - One-, two- and three-pole circuits; multi-pole breakers occupy adjacent rows on the same side.
-- Tandem A/B circuits with independent labels, ratings, fixtures and verification dates.
+- Standard, tandem and quad physical breakers with optional part numbers and hardware notes. Tandem halves and tied quad handles have independent circuit assignments.
+- Theme-aware physical breaker bodies with optional realistic steel-panel appearance; tap a body for hardware details or a circuit label for its fixtures.
+- Stable Home Assistant area links that keep fixtures connected when an area is renamed.
 - Individual fixtures with a room, type, location/name and notes. One room can span multiple breakers.
 - Optional Home Assistant device and entity links for each fixture, with native entity details.
 - Private fixture photos, uploaded locally, resized and normalized to JPEG without EXIF metadata.
@@ -71,7 +73,7 @@ The install ZIP uses that same `custom_components/breakerboard/` layout; extract
 Register this JavaScript module under dashboard resources:
 
 ```text
-/breakerboard_static/breakerboard.js?v=0.4.3
+/breakerboard_static/breakerboard.js?v=0.5.0-beta.1
 ```
 
 Then add a manual card:
@@ -95,11 +97,36 @@ type: custom:breakerboard-card
 5. Choose **Save breaker**. Changes are saved to Home Assistant automatically.
 6. Use **Find a breaker** or **Rooms** when you need to locate a circuit.
 
-For faster setup, open **Check labels → Review next circuit**. In the breaker editor, expand **Add numbered fixtures in a batch** to create a set such as Outlet #1–#6. Numbering continues across circuits in the same room; explicit duplicate numbers are rejected. Room fields suggest previously used room names and Home Assistant areas. **Duplicate fixture** preserves its type and notes while assigning a fresh name and ID.
+For faster setup, open **Check labels → Review next circuit**. In the breaker editor, expand **Add numbered fixtures in a batch** to create a set such as Outlet #1–#6. Numbering continues across circuits in the same room; explicit duplicate numbers are rejected. Room fields suggest previously used room names and Home Assistant areas. A fixture can match a unique Home Assistant area by room name, select an area explicitly, or remain free text. Linked fixtures use the persistent area ID, display the current area name, and retain the last known room name if the area is unavailable. **Duplicate fixture** preserves its type, notes and area ID while assigning a fresh name and ID.
 
 Changing a circuit assignment or adding, removing or editing mapped fixtures clears its previous verification date. After checking the mapping, choose **I checked this today**. **Apply & next unchecked** saves the change and moves to another pending circuit.
 
 Every save is checked against the directory's current revision. If saving fails, your edits stay visible with a **Save changes** button to retry. If another device saved first, BreakerBoard refuses to overwrite that newer revision; back up your work before reloading. **More options → Undo last saved change** reverts the most recent save made in the current session. **Restore directory** replaces the whole directory after confirmation. **Back up directory** exports the current directory.
+
+## Physical breakers
+
+Tap **+ Physical breaker** to record the hardware itself, including its starting
+space, type and optional manufacturer part number or notes. Three types are supported:
+
+- **Standard:** one-, two- or three-space body containing one circuit.
+- **Tandem:** one space, two independent handles (A and B).
+- **Quad:** two same-side spaces with four handles. A circuit can use one handle
+  or either explicitly selected tied pair (inner or outer).
+
+Tap the breaker body to edit hardware details or add a circuit to available
+handles. Tap a circuit label to edit what it powers, fixtures, monitors and
+verification. A tied circuit appears once with both positions (for example
+6B/8A). Part numbers and hardware notes can be searched on mapped circuits.
+The **Realistic look** toggle is a local browser preference; the default follows
+Home Assistant colors. Moving hardware clears affected verification dates.
+
+If you previously represented a quad as two adjacent tandem records, open the
+upper tandem and choose **Convert to quad**. The operation retains circuits and
+fixtures, without guessing which handles are tied. Explicitly combine two
+recorded inner or outer handles only after confirming their physical mapping.
+The retained circuit keeps both fixture collections and notes, clears its
+verification, and rejects conflicting amperages or monitor IDs until reconciled.
+This is a directory, not an electrical compatibility or safety validator.
 
 ## Devices, photos and optional energy monitoring
 
@@ -122,8 +149,8 @@ entity IDs and available device/entity names. **Duplicate fixture** intentionall
 clears its device, entity and photo links so a new outlet does not inherit the
 original's physical mapping.
 
-Device and entity IDs belong to their Home Assistant installation. After importing
-into a different setup, reselect links that are no longer available there.
+Device, entity and area IDs belong to their Home Assistant installation. After importing
+into a different setup, review links and reselect any that do not represent the intended item or room there. An unavailable area ID keeps the last known room name.
 
 Use **Add photo** or **Replace photo** in the fixture editor. Photos are reduced
 locally before upload and re-encoded by Home Assistant as still JPEGs. Embedded
@@ -172,6 +199,32 @@ collections. Legacy 0.1/0.2 directories still load and import. New link fields a
 photo bundles need version 0.3 or later; restore a pre-upgrade backup before
 downgrading to an older version.
 
+Schema version 3 stores physical breaker records with circuits assigned to handles.
+Version 1 and 2 directories and photo bundles load/import directly: existing
+standard circuits become standard bodies, existing tandem pairs become one
+tandem body, and circuit IDs, fixture IDs, photos, notes, monitors, verification
+dates and existing area IDs are preserved. No quad ties are inferred. During
+version 1 migration a room links only to one uniquely matching area name; text
+and ambiguous rooms are preserved. Version 2 area IDs are never re-matched.
+The schema 3 directory limit is 4 MB (compact UTF-8 JSON, matching browser and
+server), so older near-limit directories have room for the added hardware records.
+
+**Before upgrading:** create a full Home Assistant backup and a portable
+BreakerBoard export. On the first storage upgrade, the integration saves a
+rollback copy to `.storage/breakerboard.directory.pre_v3` before persisting the
+new schema, so links survive a restart even before the first edit. The original
+rollback copy is not overwritten. Older BreakerBoard versions cannot read schema
+3; to downgrade, restore the pre-upgrade Home Assistant backup and matching
+integration version. The rollback copy contains the original directory data,
+not the older integration code or separate photo assets.
+
+To upgrade an exported file outside Home Assistant, pass a copy of
+`.storage/core.area_registry` or a JSON object such as `{"lanai":"Lanai"}`:
+
+```bash
+python3 scripts/migrate_room_areas.py /path/backup.json /path/areas.json /path/new-backup.json
+```
+
 Older directories using a `source_circuits.json` array can be converted locally:
 
 ```bash
@@ -202,7 +255,7 @@ python3 tests/browser_smoke.py
 
 ### Releasing
 
-Releases are automatic. When a change to `custom_components/` reaches `main` and
+Stable patch releases are automatic outside an active beta series. When a change to `custom_components/` reaches `main` and
 the Checks workflow passes, **Auto release** bumps the patch version in every
 file, adds a CHANGELOG entry from the commit messages, tags `vX.Y.Z` and
 publishes a GitHub release with the install ZIP. The Marketplace (or HACS) then offers the update.
@@ -210,4 +263,22 @@ Changes only to docs, tests or CI do not release. Put `[skip release]` in a
 commit message to hold that change back; it ships with the next release. For a minor or major version, open
 **Actions → Auto release → Run workflow** and choose the bump.
 
+For an opt-in beta, prepare an explicit prerelease version (e.g.
+`python scripts/bump_version.py 0.5.0-beta.1`) on a feature branch and merge
+with `[publish beta] [skip release]` in the merge commit. After Checks pass on
+that exact version, the workflow publishes a GitHub prerelease with its ZIP
+without replacing the latest stable release. During a beta series automatic
+and manual ordinary bumps are held. Stable promotion requires a separate
+tested version-preparation commit and explicit maintainer approval; see
+[the v0.5.0 release checklist](docs/RELEASE_0_5_0.md).
+
 See [LAB.md](docs/LAB.md), [ROADMAP.md](docs/ROADMAP.md), [CONTRIBUTING.md](CONTRIBUTING.md), [privacy and storage](docs/PRIVACY.md) and [security reporting](SECURITY.md). Please use generic examples in issues and screenshots.
+
+
+## Contributors
+
+Special thanks to [Lyle Troxell (@lyle)](https://github.com/lyle) for the
+[persistent room/area ID implementation (PR #10)](https://github.com/rynecoop/breakerboard/pull/10),
+the accompanying migration and cache work, and the
+[physical breaker architecture proposal (issue #11)](https://github.com/rynecoop/breakerboard/issues/11).
+His original PR commits are retained in project history.

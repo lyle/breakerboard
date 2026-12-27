@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0-beta.1
+
+- Physical breaker records: standard, tandem and quad bodies with optional part numbers, hardware notes, tied handle assignments and a realistic appearance option.
+- Persistent Home Assistant area IDs, explicit area selection and automatic rename refresh.
+- Lossless schema 1/2 → 3 migration with a durable pre-upgrade rollback copy, consistent backup size validation and preserved circuit/fixture IDs.
+- Convert legacy tandem workarounds to quads; explicitly combine tied halves while safeguarding mappings.
+- Thanks to **Lyle Troxell (@lyle)** for the original area ID implementation and migration/cache work ([#10](https://github.com/rynecoop/breakerboard/pull/10)) and the physical breaker architecture proposal ([#11](https://github.com/rynecoop/breakerboard/issues/11)).
+
+**Beta — opt-in testing only.** The latest stable release remains v0.4.3. Before upgrading, export your BreakerBoard directory and photos and take a Home Assistant backup. Schema 3 migration creates a pre-upgrade rollback copy; older v0.4.x releases cannot read schema 3 data. Downgrade by restoring the pre-upgrade backup. Please report upgrade, room-linking, breaker layout, verification, print or backup issues at https://github.com/rynecoop/breakerboard/issues. Stable promotion requires real-installation validation and maintainer approval.
+
 ## 0.4.3
 
 - Find Home Assistant entities by name and tap to link them

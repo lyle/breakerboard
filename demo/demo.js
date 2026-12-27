@@ -1,11 +1,11 @@
 import "../custom_components/breakerboard/frontend/breakerboard.js";
-import {validate} from "../custom_components/breakerboard/frontend/core.js";
+import {validate,migrate} from "../custom_components/breakerboard/frontend/core.js";
 import {sample} from "./sample.js";
 import {photoIds} from "../custom_components/breakerboard/frontend/media.js";
 
 const key="breakerboard-demo-v1", readonly=new URLSearchParams(location.search).has("readonly");
 const photoKey="breakerboard-demo-photos-v1";
-function read() { return JSON.parse(localStorage.getItem(key) || JSON.stringify(sample)); }
+function read() { return migrate(JSON.parse(localStorage.getItem(key) || JSON.stringify(sample))); }
 const app=document.querySelector("breakerboard-panel");
 app.hass={
   states:{

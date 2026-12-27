@@ -1,4 +1,4 @@
-import {validate,allFixtures} from "./core.js?v=0.3.0";
+import {validate,migrate,allFixtures} from "./core.js?v=0.5.0-beta.1";
 
 export const MAX_BACKUP_BYTES=64*1024*1024;
 export const photoIds = document => [...new Set(allFixtures(document).map(f=>f.photo_id).filter(Boolean))];
@@ -7,10 +7,11 @@ export function makeBackup(document, photos={}) {
   if(!photoIds(document).length) return structuredClone(document);
   return parseBackup({format:"breakerboard-backup",backup_version:1,document,photos}).backup;
 }
-export function parseBackup(value) {
-  if(value?.format !== "breakerboard-backup") return {document:validate(value),photos:{}};
+// Older exports are upgraded with the current Home Assistant areas, {area_id: name}.
+export function parseBackup(value, areas={}) {
+  if(value?.format !== "breakerboard-backup") return {document:validate(migrate(value,areas)),photos:{}};
   if(value.backup_version!==1 || Object.keys(value).sort().join()!==["backup_version","document","format","photos"].sort().join()) throw new Error("Unsupported photo backup format.");
-  const document=validate(value.document), photos=value.photos;
+  const document=validate(migrate(value.document,areas)), photos=value.photos;
   if(!photos || typeof photos!=="object" || Array.isArray(photos)) throw new Error("Invalid photo backup.");
   const ids=photoIds(document);
   if(Object.keys(photos).length!==ids.length || ids.some(id=>!Object.hasOwn(photos,id))) throw new Error("The backup is missing a linked photo or contains extra photos.");
@@ -18,8 +19,9 @@ export function parseBackup(value) {
     if(!/^[0-9a-f]{64}$/.test(id) || typeof data!=="string" || data.length>699052
       || !data.startsWith("/9j/") || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new Error("Invalid JPEG in photo backup.");
   }
-  if(new TextEncoder().encode(JSON.stringify(value)).length>MAX_BACKUP_BYTES) throw new Error("Photo backup exceeds 64 MB. Use a full Home Assistant backup for larger collections.");
-  return {document,photos,backup:value};
+  const backup={...value,document};
+  if(new TextEncoder().encode(JSON.stringify(backup)).length>MAX_BACKUP_BYTES) throw new Error("Photo backup exceeds 64 MB. Use a full Home Assistant backup for larger collections.");
+  return {document,photos,backup};
 }
 export function monitorCompatible(entityId,state,kind) {
   if(!entityId.startsWith("sensor.") || !state) return false;

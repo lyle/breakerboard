@@ -12,7 +12,7 @@ import sys
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_components" / "breakerboard"))
-from model import validate_document  # noqa: E402
+from model import migrate_document, validate_document  # noqa: E402
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("input", type=Path)
@@ -32,10 +32,10 @@ for row in source:
                      "verified": "", "fixtures": []})
 spaces = max(c["slot"] + (c["poles"] - 1) * 2 for c in circuits)
 spaces += spaces % 2
-document = validate_document({"schema_version": 1, "revision": 0, "panels": [{
+document = validate_document(migrate_document({"schema_version": 2, "revision": 0, "panels": [{
     "id": str(uuid.uuid4()), "name": "Main panel", "location": "", "spaces": spaces,
     "main_amps": 0, "circuits": circuits,
-}]})
+}]}))
 if args.output.exists():
     raise FileExistsError("Choose a new output path; existing backups are not overwritten.")
 args.output.write_text(json.dumps(document, indent=2) + "\n")

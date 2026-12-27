@@ -1,6 +1,6 @@
 """Bump BreakerBoard's version everywhere it appears and add a changelog entry.
 
-Usage: python scripts/bump_version.py patch|minor|major|X.Y.Z [--notes FILE]
+Usage: python scripts/bump_version.py patch|minor|major|stable|X.Y.Z[-beta.N] [--notes FILE]
 
 Prints the new version. With --notes, the file's contents become the new
 CHANGELOG.md section; otherwise a placeholder line is used.
@@ -21,8 +21,12 @@ def current_version() -> str:
 
 
 def next_version(current: str, bump: str) -> str:
-    if re.fullmatch(r"\d+\.\d+\.\d+", bump):
+    if re.fullmatch(r"\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?", bump):
         return bump
+    if "-beta." in current:
+        if bump == "stable":
+            return current.split("-", 1)[0]
+        raise SystemExit("A beta is active; explicitly prepare the next beta or stable version")
     major, minor, patch = (int(x) for x in current.split("."))
     if bump == "major":
         return f"{major + 1}.0.0"
@@ -30,7 +34,7 @@ def next_version(current: str, bump: str) -> str:
         return f"{major}.{minor + 1}.0"
     if bump == "patch":
         return f"{major}.{minor}.{patch + 1}"
-    raise SystemExit(f"Unknown bump {bump!r}: use patch, minor, major or X.Y.Z")
+    raise SystemExit(f"Unknown bump {bump!r}: use patch, minor, major, stable or X.Y.Z[-beta.N]")
 
 
 def replace(path: Path, pattern: str, repl: str, expected_min: int = 1) -> None:
@@ -48,13 +52,21 @@ def bump(new: str, notes: str) -> None:
     replace(INTEGRATION / "const.py", rf'(VERSION = "){old}(")', rf"\g<1>{new}\g<2>")
     # Frontend cache keys, so browsers fetch the new files after an update.
     replace(INTEGRATION / "frontend" / "breakerboard.js", rf"\?v={old}", f"?v={new}", 3)
+    replace(INTEGRATION / "frontend" / "media.js", rf"\?v={old}", f"?v={new}")
     readme = ROOT / "README.md"
     replace(readme, rf"\?v={old}", f"?v={new}")
     replace(readme, rf"(\*\*Status: ){old}", rf"\g<1>{new}", 0)
     changelog = ROOT / "CHANGELOG.md"
     text = changelog.read_text()
-    body = notes.strip() or "- Maintenance release."
+    # Carry maintainer-written notes and contributor acknowledgements into the
+    # release instead of leaving a stale Unreleased section below it.
+    pending = re.search(r"(?m)^## Unreleased\s*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+    summary = pending.group(1).strip() if pending else ""
+    if pending:
+        text = text[:pending.start()] + text[pending.end():]
+    body = "\n\n".join(part for part in (summary, notes.strip()) if part) or "- Maintenance release."
     changelog.write_text(text.replace("# Changelog\n", f"# Changelog\n\n## {new}\n\n{body}\n", 1))
+
 
 
 def main() -> None:

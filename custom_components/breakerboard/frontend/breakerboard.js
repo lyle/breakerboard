@@ -1,8 +1,8 @@
 import {escapeHTML as h, uid, label, rooms, matches, validate, kinds, printHTML,
-  roomNames, numberedFixtures, copyFixture, needsVerification, localDate, printPresets, printOptions} from "./core.js?v=0.4.3";
-import {photoIds,makeBackup,parseBackup,preparePhoto,monitorCompatible,monitorReading,MAX_BACKUP_BYTES} from "./media.js?v=0.4.3";
+  roomNames, numberedFixtures, copyFixture, needsVerification, localDate, printPresets, printOptions, areaFor, areaRooms, panelCircuits, breakerSlots, handleSets, handlePosition, handleLabel, projectCircuit, newBreaker, newCircuit, freeHandles, putCircuit, removeCircuit, promoteTandem, combineQuadCircuits} from "./core.js?v=0.5.0-beta.1";
+import {photoIds,makeBackup,parseBackup,preparePhoto,monitorCompatible,monitorReading,MAX_BACKUP_BYTES} from "./media.js?v=0.5.0-beta.1";
 
-const styleURL = new URL("./style.css?v=0.4.3", import.meta.url).href;
+const styleURL = new URL("./style.css?v=0.5.0-beta.1", import.meta.url).href;
 const clone = value => structuredClone(value);
 const button = (text, action, attrs="") => `<button type="button" data-action="${action}" ${attrs}>${text}</button>`;
 const field = (name, title, value="", type="text", attrs="") => `<label>${title}<input name="${name}" type="${type}" value="${h(value)}" ${attrs}></label>`;
@@ -12,7 +12,8 @@ class BreakerBoard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({mode:"open"});
-    this.doc = null; this.view = "panel"; this.query = ""; this.dirty = false;
+    this.doc = null; this.view = "panel";
+    try { this.realistic=localStorage.getItem("breakerboard-realistic")==="true"; } catch { this.realistic=false; } this.query = ""; this.dirty = false;
     this.canEdit = false; this.busy = false; this.message = "";
     this.inventory={devices:[],entities:[]}; this.photoCache=new Map(); this.photoRequests=new Map(); this.pendingPhotos={};
     this.shadowRoot.addEventListener("click", e => this.clicked(e));
@@ -24,14 +25,23 @@ class BreakerBoard extends HTMLElement {
         this.hydrate();
       }
       if(e.target.matches("[data-entity-input]")) this.showEntityResults(e.target,e.target.value);
-      if(e.target.closest("#circuit-form") && /^(name|slot|amps|poles|tandem|room-\d+|fixture-\d+|kind-\d+|entity-\d+)$/.test(e.target.name)) this.invalidateVerification();
+      if(e.target.closest("#circuit-form") && /^(name|slot|amps|poles|tandem|handles|room-\d+|fixture-\d+|kind-\d+|entity-\d+)$/.test(e.target.name)) this.invalidateVerification();
+      if(/^room-\d+$/.test(e.target.name)) {const select=this.shadowRoot.querySelector(`[name="area-${e.target.name.split("-")[1]}"]`);if(select)select.value=":auto:";}
       if(e.target.closest("#print-form") && ["width","font"].includes(e.target.name)) this.shadowRoot.querySelector('[name="preset"]').value="custom";
     });
     this.shadowRoot.addEventListener("change", e => {
+      if(e.target.name==="hardware_type" && this.editor?.type==="hardware") {
+        const span=this.shadowRoot.querySelector('[name="span"]');span.disabled=e.target.value!=="standard";span.value=e.target.value==="quad"?"2":"1";
+      }
       if(e.target.name === "panel") { this.panelId = e.target.value; this.render(); }
       if(e.target.name === "import") this.importFile(e.target.files[0]);
       if(e.target.matches('[data-photo-input]')) this.attachPhoto(e.target.files[0],Number(e.target.dataset.photoInput));
-      if(e.target.closest("#circuit-form") && ["poles","tandem"].includes(e.target.name)) this.invalidateVerification();
+      if(/^area-\d+$/.test(e.target.name)) {
+        const id=e.target.value, area=this.areaNames()[id], input=this.shadowRoot.querySelector(`[name="room-${e.target.name.split("-")[1]}"]`);
+        if(area && input) input.value=Array.from(area).slice(0,200).join("");
+        this.invalidateVerification();
+      }
+      if(e.target.closest("#circuit-form") && ["poles","tandem","handles"].includes(e.target.name)) this.invalidateVerification();
       if(/^(device|entity)-\d+$/.test(e.target.name)) this.bindingChanged(e.target);
       if(e.target.closest("#print-form")) {
         if(e.target.name === "preset") this.applyPrintPreset(e.target.value);
@@ -52,6 +62,11 @@ class BreakerBoard extends HTMLElement {
   }
   set hass(value) {
     this._hass = value;
+    const signature=JSON.stringify(Object.entries(this.areaNames()).sort(([a],[b])=>a.localeCompare(b)));
+    if(signature!==this.areaSignature) {
+      this.areaSignature=signature;
+      if(this.doc && !this.editor && !this.loading) {areaRooms(this.doc,this.areaNames()); this.render();}
+    }
     if(this.isConnected && !this.doc && !this.loading) this.load();
     else if(this.isConnected && this.doc && !this.unsubscribe && !this.subscribing) this.subscribe();
     this.updateReadings();
@@ -82,7 +97,7 @@ class BreakerBoard extends HTMLElement {
     this.loading = true;
     try {
       const result = await this._hass.callWS({type:"breakerboard/get"});
-      this.doc = validate(result.document); this.canEdit = result.can_edit;
+      this.doc = areaRooms(validate(result.document),this.areaNames()); this.canEdit = result.can_edit;
       this.pendingPhotos={};
       if(this.canEdit) {
         try { this.inventory=await this._hass.callWS({type:"breakerboard/inventory"}); this.inventoryError=""; }
@@ -94,6 +109,7 @@ class BreakerBoard extends HTMLElement {
     } catch(err) { this.message = `Could not load BreakerBoard: ${err.message || err}`; }
     finally { this.loading = false; if(this.isConnected) this.render(); }
   }
+  areaNames() { return Object.fromEntries(Object.entries(this._hass?.areas || {}).map(([id,a])=>[id,a?.name])); }
   get selectedPanel() { return this.doc?.panels.find(p => p.id === this.panelId); }
   get editable() { return this.canEdit && !this.config?.read_only; }
   showMessage() {
@@ -122,46 +138,93 @@ class BreakerBoard extends HTMLElement {
     if(!this.selectedPanel) return `<section class="empty"><span class="empty-icon">▥</span><h2>Let’s set up your breaker box.</h2><p>Add your breaker box, then label what each breaker powers.</p>${this.editable ? button("Create your first panel", "new-panel", 'class="primary"') : "Ask a Home Assistant administrator to create a panel."}</section>`;
     if(this.view === "mapping") return this.mappingContent();
     if(this.view === "energy") {
-      const entries=this.doc.panels.flatMap(p=>p.circuits.filter(c=>c.power_entity_id || c.energy_entity_id).map(c=>({p,c})));
+      const entries=this.doc.panels.flatMap(p=>panelCircuits(p).filter(c=>c.power_entity_id || c.energy_entity_id).map(c=>({p,c})));
       return `<h2 class="list-heading">Energy monitoring</h2><p class="hint">Optional readings from linked whole-breaker sensors. Readings are not added together.</p><div class="results">${entries.map(({p,c})=>this.resultCard(p,c)).join("") || "<p>No energy sensors linked. Open a breaker and choose Energy monitoring to connect one.</p>"}</div>`;
     }
     if(this.view !== "panel") return this.directoryList();
-    const p = this.selectedPanel, mapped = new Set(p.circuits.flatMap(c=>Array.from({length:c.poles},(_,i)=>c.slot+i*2))).size, verified = p.circuits.filter(c=>c.verified).length;
-    return `<div class="panel-title"><div><span class="eyebrow">${h(p.location || "ELECTRICAL DIRECTORY")}</span><h2>${h(p.name)}</h2><p>${p.main_amps ? `${p.main_amps}A main · ` : ""}${mapped} of ${p.spaces} spaces labeled</p><progress aria-label="Spaces labeled" max="${p.spaces}" value="${mapped}"></progress></div>${this.editable ? `<div class="actions">${button("Quick label","quick-label",'class="primary"')}${button("Panel settings", "edit-panel")}</div>` : ""}</div>
-    <div class="board"><div class="board-top"><span class="screw"></span><span>BREAKER DIRECTORY</span><span class="screw"></span></div>
+    const p = this.selectedPanel, mapped = new Set(p.breakers.flatMap(breakerSlots)).size, verified = panelCircuits(p).filter(c=>c.verified).length;
+    return `<div class="panel-title"><div><span class="eyebrow">${h(p.location || "ELECTRICAL DIRECTORY")}</span><h2>${h(p.name)}</h2><p>${p.main_amps ? `${p.main_amps}A main · ` : ""}${mapped} of ${p.spaces} spaces occupied</p><progress aria-label="Spaces occupied" max="${p.spaces}" value="${mapped}"></progress></div>${this.editable ? `<div class="actions">${button("Quick label","quick-label",'class="primary"')}${button("+ Physical breaker","new-hardware")}${button("Panel settings", "edit-panel")}</div>` : ""}</div>
+    <div class="board ${this.realistic?"realistic":""}"><div class="board-top"><span class="screw"></span><span>${p.main_amps?`${p.main_amps}A MAIN`:"BREAKER DIRECTORY"}</span>${button(this.realistic?"Theme look":"Realistic look","toggle-realistic",'class="appearance-toggle"')}</div>
     <div class="board-grid">${Array.from({length:p.spaces},(_,i)=>this.slot(i+1)).join("")}</div>
     <div class="board-bottom"><span class="screw"></span><span>Select a breaker to see what it powers</span><span class="screw"></span></div></div>
     <div class="legend"><span><i class="dot"></i>Checked</span><span><i class="dot pending"></i>Not checked</span></div>`;
   }
   slot(n) {
-    const p = this.selectedPanel;
-    const cs = p.circuits.filter(c=>c.slot === n).sort((a,b)=>a.tandem.localeCompare(b.tandem));
-    const covered = p.circuits.find(c=>c.slot < n && Array.from({length:c.poles-1},(_,i)=>c.slot+(i+1)*2).includes(n));
-    if(covered) return "";
-    const poles = cs[0]?.poles || 1;
-    const row = Math.ceil(n/2), col = n % 2 ? 1 : 2;
-    return `<div class="slot ${cs.length===2 && cs.every(c=>c.tandem) ? "split-slot" : ""} ${col===2 ? "right" : "left"}" style="grid-row:${row} / span ${poles};grid-column:${col}">${cs.length ? cs.map(c=>`<button class="breaker ${this.query && !this.matchesCircuit(c,this.query) ? "dimmed" : ""}" data-action="circuit" data-id="${h(c.id)}" aria-label="Breaker ${h(label(c))}: ${h(c.name)}">
-      <span class="number">${h(label(c))}</span><span class="circuit-label"><strong>${h(c.name)}</strong><small>${h(rooms(c) || (c.fixtures.length ? "" : ""))}</small><span class="mapping"><i class="dot ${c.verified ? "" : "pending"}"></i>${c.verified ? "Verified" : "Not checked"}${c.fixtures.length ? ` · ${c.fixtures.length} fixtures` : ""}</span>${this.monitorMarkup(c)}</span><span class="handle" aria-hidden="true"><b>${c.amps}</b><i></i><small>AMP</small></span></button>`).join("") : `<button class="unassigned" data-action="empty-slot" data-slot="${n}" ${this.editable ? "" : "disabled"}><span class="number">${n}</span><span>${this.editable ? "+ Add breaker" : "Unassigned"}</span></button>`}${cs.length===1 && cs[0].tandem && this.editable ? button(`+ Add half ${cs[0].tandem === "A" ? "B" : "A"}`, "empty-slot", `class="add-half" data-slot="${n}" data-half="${cs[0].tandem === "A" ? "B" : "A"}"`) : ""}</div>`;
+    const p=this.selectedPanel, b=p.breakers.find(b=>breakerSlots(b).includes(n));
+    if(b && b.slot!==n) return "";
+    const row=Math.ceil(n/2), right=n%2===0, col=right?2:1;
+    const layout=`grid-row:${row} / span ${b?.span||1};grid-column:${col}`;
+    if(!b) return `<div class="slot ${right?"right":"left"}" style="${layout}"><button class="unassigned" data-action="empty-slot" data-slot="${n}" ${this.editable?"":"disabled"}><span class="number">${n}</span><span>${this.editable?"+ Add breaker":"Unassigned"}</span></button></div>`;
+    const count=b.type==="standard"?b.span:b.type==="tandem"?2:4;
+    const circuits=b.circuits.map(c=>projectCircuit(b,c));
+    const labels=Array.from({length:count},(_,i)=>{
+      const c=circuits.find(c=>c.handles.includes(i));
+      if(!c) return `<button class="unmapped-handle" style="grid-row:${i+1}" data-action="hardware" data-id="${h(b.id)}">${h(handlePosition(b,i))} · Unlabeled</button>`;
+      if(c.handles[0]!==i) {
+        if(c.handles.every((v,k)=>v===c.handles[0]+k)) return "";
+        return `<span class="continuation-label" style="grid-row:${i+1}">↳ ${h(label(c))}</span>`;
+      }
+      const span=c.handles.every((v,k)=>v===c.handles[0]+k)?c.handles.length:1;
+      return `<button class="breaker circuit-button ${this.query && !this.matchesCircuit(c,this.query)?"dimmed":""}" style="grid-row:${i+1} / span ${span}" data-action="circuit" data-id="${h(c.id)}" aria-label="Breaker ${h(label(c))}: ${h(c.name)}">
+        <span class="number">${h(label(c))}</span><span class="circuit-label"><strong>${h(c.name)}</strong><small>${h(rooms(c))}</small><span class="mapping"><i class="dot ${c.verified?"":"pending"}"></i>${c.verified?"Verified":"Not checked"}</span>${this.monitorMarkup(c)}</span></button>`;
+    }).join("");
+    const handles=Array.from({length:count},(_,i)=>{
+      const c=circuits.find(c=>c.handles.includes(i));
+      const tied=c?.handles.length>1;
+      return `<span class="physical-handle ${tied?"tied":""} ${tied && c.handles[0]!==i?"tied-end":""}" title="${h(c?label(c):handlePosition(b,i))}"><b>${c?c.amps:"—"}</b><i></i>${tied?`<small>${h(label(c))}</small>`:""}</span>`;
+    }).join("");
+    return `<div class="slot physical-slot ${right?"right":"left"} ${b.type}" style="${layout}"><div class="physical-device" style="--handle-count:${count}"><div class="physical-labels">${labels}</div><button class="physical-body" data-action="hardware" data-id="${h(b.id)}" aria-label="Physical breaker ${h(breakerSlots(b).join("/"))}, ${h(b.type)}" title="${h(b.part_number||b.type)}">${handles}</button></div></div>`;
+  }
+  hardwareDialog(b=null,slot=1) {
+    const v=b?clone(b):newBreaker(slot);
+    this.editor={type:"hardware",value:v};
+    const exists=this.selectedPanel.breakers.some(x=>x.id===v.id), locked=v.circuits.length>0;
+    const title=exists?`Physical breaker ${breakerSlots(v).join("/")}`:"Add physical breaker";
+    const circuits=v.circuits.map(c=>projectCircuit(v,c));
+    const available=freeHandles(v);
+    const list=`<h3>Circuits</h3>${circuits.map(c=>`<button type="button" class="hardware-circuit" data-action="circuit" data-id="${h(c.id)}"><strong>${h(label(c))} · ${h(c.name)}</strong><span>${c.amps}A</span></button>`).join("") || '<p class="hint">No mapped circuits yet.</p>'}`;
+    if(!this.editable) {this.openDialog(`<div class="dialog-head"><h2 id="dialog-title">${h(title)}</h2>${button("Close","cancel")}</div><p>${h(v.type)} · ${h(v.part_number||"No part number")}</p><p>${h(v.notes)}</p>${list}`,"hardware");return;}
+    this.openDialog(`<form id="hardware-form"><div class="dialog-head"><div><h2 id="dialog-title">${h(title)}</h2></div>${button("Close","cancel")}</div>
+      <div class="form-grid">${field("slot","Starting space",v.slot,"number",`required min="1" max="${this.selectedPanel.spaces}"`)}<label>Hardware type<select name="hardware_type" aria-label="Hardware type" ${locked?"disabled":""}>${[["standard","Standard"],["tandem","Tandem"],["quad","Quad"]].map(([a,t])=>option(a,t,v.type)).join("")}</select></label></div>
+      <label>Spaces (standard breaker)<select name="span" aria-label="Spaces (standard breaker)" ${locked||v.type!=="standard"?"disabled":""}>${[1,2,3].map(n=>option(String(n),String(n),String(v.span))).join("")}</select></label>
+      ${locked?'<p class="hint">To protect mapped circuits, type and span are locked while circuits are assigned. Moving the hardware clears their checked dates.</p>':""}
+      ${field("part_number","Part number",v.part_number,"text",'maxlength="200" placeholder="Manufacturer part number"')}
+      <label>Hardware notes<textarea name="hardware_notes" maxlength="5000" rows="3">${h(v.notes)}</textarea></label>
+      ${exists?list:""}
+      ${exists&&v.type==="tandem"&&v.slot+2<=this.selectedPanel.spaces?button("Convert to quad","promote-tandem",'class="text-button"'):""}
+      ${exists&&v.type==="quad"?[[1,2],[0,3]].filter(hs=>hs.every(h=>v.circuits.some(c=>c.handles.length===1&&c.handles[0]===h))).map(hs=>button(`Combine ${handleLabel(v,hs)} as one circuit`,"combine-quad",`data-handles="${hs.join(",")}"`)).join(""):""}
+      ${exists&&available.length?`<label>Available handles<select name="new_handles" aria-label="Available handles">${available.map(hs=>option(hs.join(","),handleLabel(v,hs),available[0].join(","))).join("")}</select></label>${button("Add circuit","add-hardware-circuit")}`:""}
+      <p class="form-error" role="alert"></p><div class="dialog-actions">${exists?button("Delete physical breaker","delete-hardware",'class="danger"'):""}<button type="submit" class="primary">Save physical breaker</button></div></form>`,"hardware");
+  }
+  readHardwareForm() {
+    const v=this.editor.value, data=new FormData(this.shadowRoot.querySelector("#hardware-form"));
+    const oldSlot=v.slot;
+    v.slot=Number(data.get("slot"));v.type=data.get("hardware_type")||v.type;
+    v.span=v.type==="quad"?2:v.type==="tandem"?1:Number(data.get("span")||v.span);
+    v.part_number=String(data.get("part_number")||"");v.notes=String(data.get("hardware_notes")||"");
+    if(v.slot!==oldSlot) v.circuits.forEach(c=>c.verified="");
+    return v;
   }
   directoryList() {
-    const results = this.doc.panels.flatMap(p=>p.circuits.filter(c=>this.matchesCircuit(c,this.query)).map(c=>({p,c})));
+    const results = this.doc.panels.flatMap(p=>panelCircuits(p).filter(c=>this.matchesCircuit(c,this.query)).map(c=>({p,c})));
     if(this.view === "search") return `<h2 class="list-heading">${results.length} matching circuits</h2><div class="results">${results.map(({p,c})=>this.resultCard(p,c)).join("") || '<p class="empty">No matches. Try a room name, fixture or breaker number.</p>'}</div>`;
     const groups = new Map();
     for(const {p,c} of results) for(const f of c.fixtures) {
       if(!this.matchesCircuit({...c,fixtures:[f]}, this.query)) continue;
-      if(!groups.has(f.room)) groups.set(f.room,[]);
-      groups.get(f.room).push({p,c,f});
+      const key=f.area_id?`area:${f.area_id}`:`room:${f.room.trim().toLowerCase()}`;
+      if(!groups.has(key))groups.set(key,{room:f.room,items:[]});
+      groups.get(key).items.push({p,c,f});
     }
-    return `<h2 class="list-heading">Rooms & fixtures</h2>${[...groups].sort(([a],[b])=>a.localeCompare(b)).map(([room,items])=>`<section class="room"><h3>${h(room)} <small>${items.length} fixtures</small></h3>${items.map(({p,c,f})=>`<div class="fixture-row"><button class="fixture-open" data-action="circuit" data-panel="${h(p.id)}" data-id="${h(c.id)}"><span class="fixture-kind">${h(f.kind)}</span><span><strong>${h(f.name)}</strong><small>${h(f.notes)}</small></span><span>${h(p.name)}<b>Breaker ${h(label(c))}</b></span></button>${f.photo_id ? this.photoMarkup(f,"thumbnail") : ""}${this.fixtureLinks(f)}</div>`).join("")}</section>`).join("") || '<section class="empty"><h3>No fixtures recorded yet.</h3><p>Open a breaker and add the rooms, lights and outlets it serves.</p></section>'}`;
+    return `<h2 class="list-heading">Rooms & fixtures</h2>${[...groups.values()].sort((a,b)=>a.room.localeCompare(b.room)).map(({room,items})=>`<section class="room"><h3>${h(room)} <small>${items.length} fixtures</small></h3>${items.map(({p,c,f})=>`<div class="fixture-row"><button class="fixture-open" data-action="circuit" data-panel="${h(p.id)}" data-id="${h(c.id)}"><span class="fixture-kind">${h(f.kind)}</span><span><strong>${h(f.name)}</strong><small>${h(f.notes)}</small></span><span>${h(p.name)}<b>Breaker ${h(label(c))}</b></span></button>${f.photo_id ? this.photoMarkup(f,"thumbnail") : ""}${this.fixtureLinks(f)}</div>`).join("")}</section>`).join("") || '<section class="empty"><h3>No fixtures recorded yet.</h3><p>Open a breaker and add the rooms, lights and outlets it serves.</p></section>'}`;
   }
   resultCard(p,c) {
     return `<button class="result" data-action="circuit" data-panel="${h(p.id)}" data-id="${h(c.id)}"><span class="result-number">${h(label(c))}</span><span><strong>${h(c.name)}</strong><small>${h(p.name)} · ${c.amps}A · ${h(rooms(c) || "No rooms recorded")}</small><small>${h(c.fixtures.map(f=>f.name).join(" · "))}</small></span><span class="tag">${c.verified ? "Verified" : "Unverified"}</span></button>`;
   }
   mappingContent() {
-    const p=this.selectedPanel, verified=p.circuits.filter(c=>c.verified).length, pending=needsVerification(p).filter(c=>this.matchesCircuit(c,this.query));
-    return `<section class="mapping-progress"><div><span class="eyebrow">ONE CIRCUIT AT A TIME</span><h2>Map ${h(p.name)}</h2><p>${verified} of ${p.circuits.length} recorded circuits have a verification date.</p><progress aria-label="Verified circuits" max="${p.circuits.length || 1}" value="${verified}"></progress></div>${this.editable && pending.length ? button("Review next circuit","next-circuit",'class="primary"') : ""}</section>
+    const p=this.selectedPanel, verified=panelCircuits(p).filter(c=>c.verified).length, pending=needsVerification(p).filter(c=>this.matchesCircuit(c,this.query));
+    return `<section class="mapping-progress"><div><span class="eyebrow">ONE CIRCUIT AT A TIME</span><h2>Map ${h(p.name)}</h2><p>${verified} of ${panelCircuits(p).length} recorded circuits have a verification date.</p><progress aria-label="Verified circuits" max="${panelCircuits(p).length || 1}" value="${verified}"></progress></div>${this.editable && pending.length ? button("Review next circuit","next-circuit",'class="primary"') : ""}</section>
       <p class="hint">Open a circuit, add the fixtures you identify, and confirm the date after checking its mapping. Adding or changing an assignment clears its earlier verification date.</p>
-      <h3>${pending.length} ${this.query ? "matching " : ""}circuits to check</h3>${pending.map(c=>this.resultCard(p,c)).join("") || `<section class="empty"><h3>${this.query ? "No unchecked circuits match this search." : p.circuits.length ? "Every recorded circuit has a verification date." : "Add your breakers to start mapping."}</h3>${p.circuits.length ? "" : button("Open panel","view-panel")}</section>`}`;
+      <h3>${pending.length} ${this.query ? "matching " : ""}circuits to check</h3>${pending.map(c=>this.resultCard(p,c)).join("") || `<section class="empty"><h3>${this.query ? "No unchecked circuits match this search." : panelCircuits(p).length ? "Every recorded circuit has a verification date." : "Add your breakers to start mapping."}</h3>${panelCircuits(p).length ? "" : button("Open panel","view-panel")}</section>`}`;
   }
   reviewNext(exclude="") {
     const next=needsVerification(this.selectedPanel).find(c=>c.id!==exclude && this.matchesCircuit(c,this.query));
@@ -175,7 +238,7 @@ class BreakerBoard extends HTMLElement {
     if(input) input.value="";
   }
   fixturesForDraft() {
-    return [...this.doc.panels.flatMap(p=>p.circuits.filter(c=>c.id!==this.editor.value.id).flatMap(c=>c.fixtures)),...this.editor.value.fixtures];
+    return [...this.doc.panels.flatMap(p=>panelCircuits(p).filter(c=>c.id!==this.editor.value.id).flatMap(c=>c.fixtures)),...this.editor.value.fixtures];
   }
   matchesCircuit(c,query) {
     const extra=c.fixtures.flatMap(f=>[this._hass?.states?.[f.entity_id]?.attributes?.friendly_name || "",this.inventory.devices.find(d=>d.id===f.device_id)?.name || ""]).join(" ");
@@ -293,12 +356,38 @@ class BreakerBoard extends HTMLElement {
     try {
       if(action === "ha-menu") this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true}));
       else if(action.startsWith("view-")) { this.view = action.slice(5); this.render(); }
+      else if(action === "toggle-realistic") {this.realistic=!this.realistic;try{localStorage.setItem("breakerboard-realistic",String(this.realistic));}catch{}this.render();}
+      else if(action === "new-hardware" && this.editable) {const taken=new Set(this.selectedPanel.breakers.flatMap(breakerSlots));const n=Array.from({length:this.selectedPanel.spaces},(_,i)=>i+1).find(n=>!taken.has(n));if(!n)throw new Error("No empty spaces remain.");this.hardwareDialog(null,n);}
+      else if(action === "hardware") this.hardwareDialog(this.selectedPanel.breakers.find(b=>b.id===target.dataset.id));
+      else if(action === "add-hardware-circuit" && this.editable) {
+        const hs=String(new FormData(this.shadowRoot.querySelector("#hardware-form")).get("new_handles")).split(",").map(Number);
+        const b=this.readHardwareForm(), candidate=clone(this.doc), p=candidate.panels.find(x=>x.id===this.panelId);
+        p.breakers[p.breakers.findIndex(x=>x.id===b.id)]=b;
+        this.doc=validate(candidate);this.dirty=true;this.closeDialog();await this.save();
+        if(!this.dirty){const c=newCircuit(this.selectedPanel.breakers.find(x=>x.id===b.id),hs);c.fixedBreaker=true;this.circuitDialog(c);}
+      }
+      else if((action==="promote-tandem"||action==="combine-quad")&&this.editable) {
+        if(!confirm(action==="promote-tandem"?"Convert this tandem and any adjacent tandem into one quad record? Existing circuit IDs and mappings are kept.":"Combine the two recorded halves as one tied circuit? Fixtures and notes are kept, and verification is cleared."))return;
+        const b=this.readHardwareForm(), candidate=clone(this.doc), p=candidate.panels.find(x=>x.id===this.panelId);
+        p.breakers[p.breakers.findIndex(x=>x.id===b.id)]=b;
+        if(action==="promote-tandem")promoteTandem(p,b.id);
+        else combineQuadCircuits(b,target.dataset.handles.split(",").map(Number));
+        this.doc=validate(candidate);this.dirty=true;this.closeDialog();await this.save();
+        if(!this.dirty)this.hardwareDialog(this.selectedPanel.breakers.find(x=>x.id===b.id));
+      }
+      else if(action === "delete-hardware" && this.editable) {
+        if(confirm("Remove this physical breaker and all its circuit and fixture records?")) {this.selectedPanel.breakers=this.selectedPanel.breakers.filter(b=>b.id!==this.editor.value.id);this.dirty=true;this.closeDialog();await this.save();}
+      }
       else if(action === "new-panel") this.panelDialog();
       else if(action === "quick-label" && this.editable) this.quickLabelDialog();
       else if(action === "edit-panel") this.panelDialog(this.selectedPanel);
       else if(action === "circuit") {
+        if(this.editor?.type==="hardware"&&this.editable&&this.shadowRoot.querySelector("#hardware-form")) {
+          const before=clone(this.editor.value), after=this.readHardwareForm();
+          if(JSON.stringify(before)!==JSON.stringify(after)&&!confirm("Discard unsaved hardware changes and open this circuit?")){this.editor.value=before;return;}
+        }
         if(target.dataset.panel) this.panelId = target.dataset.panel;
-        this.circuitDialog(this.selectedPanel.circuits.find(c=>c.id===target.dataset.id));
+        this.circuitDialog(panelCircuits(this.selectedPanel).find(c=>c.id===target.dataset.id));
       }
       else if(action === "empty-slot" && this.editable) this.circuitDialog({id:uid(),slot:Number(target.dataset.slot),poles:1,tandem:target.dataset.half || "",amps:15,name:"",notes:"",verified:"",fixtures:[]});
       else if(action === "cancel") this.closeDialog();
@@ -306,7 +395,7 @@ class BreakerBoard extends HTMLElement {
       else if(action === "undo" && this.editable && !this.dirty && this.undoSnapshot) {
         const previous=clone(this.undoSnapshot);
         previous.revision=this.doc.revision;
-        this.doc=validate(previous); this.dirty=true;
+        this.doc=areaRooms(validate(previous),this.areaNames()); this.dirty=true;
         if(!this.selectedPanel) this.panelId=this.doc.panels[0]?.id;
         await this.save();
       }
@@ -339,7 +428,7 @@ class BreakerBoard extends HTMLElement {
         this.readCircuitForm();
         if(this.editor.value.fixtures.length>=300) throw new Error("Use at most 300 fixtures per circuit.");
         const previous=this.editor.value.fixtures.at(-1);
-        this.editor.value.fixtures.push({id:uid(),room:previous?.room || this.lastRoom || "",name:"",kind:previous?.kind || "outlet",notes:""});
+        this.editor.value.fixtures.push({id:uid(),room:previous?.room || this.lastRoom || "",name:"",kind:previous?.kind || "outlet",notes:"",...(previous?.area_id?{area_id:previous.area_id}:{})});
         this.invalidateVerification(); this.drawCircuitForm();
       }
       else if(action === "add-numbered") this.addNumbered();
@@ -348,13 +437,15 @@ class BreakerBoard extends HTMLElement {
         if(this.editor.value.fixtures.length>=300) throw new Error("Use at most 300 fixtures per circuit.");
         const fixture=this.editor.value.fixtures[Number(target.dataset.index)];
         if(!fixture.room.trim() || !fixture.name.trim()) throw new Error("Give this fixture a room and name before duplicating it.");
-        this.editor.value.fixtures.push(copyFixture(this.fixturesForDraft(),fixture));
+        const copied=copyFixture(this.fixturesForDraft(),fixture);
+        if(!copied.area_id)this.editor.unlinkedCopies.add(copied.id);
+        this.editor.value.fixtures.push(copied);
         this.invalidateVerification(); this.drawCircuitForm();
       }
       else if(action === "remove-fixture") { this.readCircuitForm(); this.editor.value.fixtures.splice(Number(target.dataset.index),1); this.invalidateVerification(); this.drawCircuitForm(); }
       else if(action === "remove-circuit") {
         if(confirm("Remove this circuit and all its fixture records? Save changes to commit the removal.")) {
-          this.selectedPanel.circuits = this.selectedPanel.circuits.filter(c=>c.id!==this.editor.value.id); this.dirty = true; this.closeDialog();
+          removeCircuit(this.selectedPanel,this.editor.value.id); this.dirty = true; this.closeDialog();
         }
       }
       else if(action === "remove-panel") {
@@ -373,18 +464,18 @@ class BreakerBoard extends HTMLElement {
     this.hydrate();
   }
   closeDialog() {
-    this.shadowRoot.querySelector("dialog")?.close(); this.editor = null; this.dialogMode = null; this.render();
+    this.shadowRoot.querySelector("dialog")?.close(); this.editor = null; this.dialogMode = null; if(this.doc) areaRooms(this.doc,this.areaNames()); this.render();
   }
   quickLabelDialog() {
     const p=this.selectedPanel;
     if(!p || !this.editable) return;
-    const occupied=new Set(p.circuits.flatMap(c=>Array.from({length:c.poles},(_,i)=>c.slot+i*2)));
+    const occupied=new Set(p.breakers.flatMap(breakerSlots));
     const slots=Array.from({length:p.spaces},(_,i)=>i+1).filter(n=>!occupied.has(n));
     this.editor={type:"quick-label",slots};
     this.openDialog(`<form id="quick-label-form"><div class="dialog-head"><div><h2 id="dialog-title">Label your breakers</h2><p class="hint">Enter names for standard single-space breakers. Leave unknown or empty spaces blank. Use the panel editor for double-pole or tandem breakers.</p></div>${button("Close","cancel")}</div><div class="quick-label-grid">${slots.map(n=>`<div class="quick-label-row"><strong>${n}</strong>${field("name-"+n,"Breaker name","","text",'maxlength="200" placeholder="Kitchen lights"')}${field("amps-"+n,"Amps","","number",'min="1" max="1200" placeholder="15"') }</div>`).join("") || "<p>No empty spaces remain.</p>"}</div><p class="form-error" role="alert"></p><div class="dialog-actions"><button type="submit" class="primary">Apply labels</button></div><p class="hint">Labels are saved when you apply them.</p></form>`,"quick-label");
   }
   panelDialog(p) {
-    this.editor = {type:"panel",value:p ? clone(p) : {id:uid(),name:"Main panel",location:"",spaces:30,main_amps:0,circuits:[]}};
+    this.editor = {type:"panel",value:p ? clone(p) : {id:uid(),name:"Main panel",location:"",spaces:30,main_amps:0,breakers:[]}};
     const v = this.editor.value;
     this.openDialog(`<form id="panel-form"><div class="dialog-head"><div><span class="eyebrow">MAKE IT YOURS</span><h2 id="dialog-title">${p ? "Panel settings" : "Create a panel"}</h2></div>${button("Close", "cancel")}</div>
       ${field("name","Panel name",v.name,"text",'required maxlength="200" placeholder="Main panel"')}${field("location","Location",v.location,"text",'maxlength="200" placeholder="Basement"')}
@@ -392,7 +483,7 @@ class BreakerBoard extends HTMLElement {
       <p class="hint">US layout: odd spaces left, even spaces right. Resizing keeps existing breakers and rejects layouts that no longer fit.</p><p class="form-error" role="alert"></p><div class="dialog-actions">${p ? button("Delete panel", "remove-panel", 'class="danger"') : ""}<button class="primary" type="submit">Save panel</button></div></form>`,"panel");
   }
   circuitDialog(c) {
-    this.editor = {type:"circuit",value:clone(c)};
+    this.editor = {type:"circuit",value:clone(c),originalFixtureIds:new Set(c.fixtures.map(f=>f.id)),unlinkedCopies:new Set()};
     this.batch={room:this.lastRoom || c.fixtures.at(-1)?.room || "",prefix:"Outlet",kind:"outlet",count:4,start:""};
     if(!this.editable) {
       this.openDialog(`<div class="dialog-head"><div><span class="eyebrow">BREAKER ${h(label(c))} · ${c.amps}A</span><h2 id="dialog-title">${h(c.name)}</h2></div>${button("Close","cancel")}</div><p>${h(c.notes)}</p>${this.monitorMarkup(c)}${this.monitorLinks(c)}<p>${c.verified ? `Verified ${h(c.verified)}` : "Mapping not verified"}</p>${c.fixtures.map(f=>`<section class="fixture-view"><strong>${h(f.room)} · ${h(f.name)}</strong><p>${h(f.kind)}${f.notes ? ` · ${h(f.notes)}` : ""}</p>${f.photo_id ? this.photoMarkup(f) : ""}${this.fixtureLinks(f)}</section>`).join("") || "<p>No fixtures recorded.</p>"}`,"view");
@@ -408,15 +499,25 @@ class BreakerBoard extends HTMLElement {
     const b=this.batch;
     this.openDialog(`<form id="circuit-form"><div class="dialog-head"><div><span class="eyebrow">${h(this.selectedPanel.name)} · BREAKER ${h(label(c))}</span><h2 id="dialog-title">What does this breaker power?</h2></div>${button("Close","cancel")}</div>
       ${field("name","Circuit name",c.name,"text",'required maxlength="200" placeholder="Kitchen lights"')}
-      <div class="form-grid four">${field("slot","Starting space",c.slot,"number",`required min="1" max="${this.selectedPanel.spaces}"`)}${field("amps","Breaker size (amps)",c.amps,"number",'required min="1" max="1200"')}<label>Breaker type<select name="poles" aria-label="Poles">${[1,2,3].map(n=>option(String(n),["Standard (single-pole)","Double-pole","Triple-pole"][n-1],String(c.poles))).join("")}</select></label><label>Shared breaker space<select name="tandem" aria-label="Tandem half">${[["","Full space"],["A","Half A"],["B","Half B"]].map(([v,t])=>option(v,t,c.tandem)).join("")}</select></label></div>
-      <p class="hint">Two-pole breakers occupy spaces on the same side, such as 2/4. Tandem A and B are separate circuits in one space.</p>
+      ${c.fixedBreaker || c.physicalType==="quad" ? this.handleFields(c) : `<div class="form-grid four">${field("slot","Starting space",c.slot,"number",`required min="1" max="${this.selectedPanel.spaces}"`)}${field("amps","Breaker size (amps)",c.amps,"number",'required min="1" max="1200"')}<label>Breaker type<select name="poles" aria-label="Poles">${[1,2,3].map(n=>option(String(n),["Standard (single-pole)","Double-pole","Triple-pole"][n-1],String(c.poles))).join("")}</select></label><label>Shared breaker space<select name="tandem" aria-label="Tandem half">${[["","Full space"],["A","Half A"],["B","Half B"]].map(([v,t])=>option(v,t,c.tandem)).join("")}</select></label></div><p class="hint">Two-pole breakers occupy spaces on the same side, such as 2/4. Tandem A and B are separate circuits in one space.</p>`}
       <details class="energy-options"><summary>Notes and checked date</summary><label>Circuit notes<textarea name="notes" maxlength="5000" rows="2" placeholder="Anything useful to know">${h(c.notes)}</textarea></label>
       <div class="verification-row">${field("verified","Mapping verified on (leave blank until checked)",c.verified,"date")}${button("I checked this today","verify-today")}</div></details>${this.monitoringFields(c)}
       <datalist id="room-options">${choices.sort((a,b)=>a.localeCompare(b)).map(r=>`<option value="${h(r)}"></option>`).join("")}</datalist>
       <details class="batch-add"><summary>Add numbered fixtures in a batch</summary><p class="hint">For example, add Outlet #1 through #6 together. Numbering continues across circuits in the same room.</p><div class="form-grid">${field("batch-room","Batch room",b.room,"text",'maxlength="200" list="room-options" placeholder="Kitchen"')}${field("batch-prefix","Fixture label",b.prefix,"text",'maxlength="180" placeholder="Outlet"')}</div><div class="form-grid three"><label>Batch type<select name="batch-kind" aria-label="Batch type">${kinds.map(k=>option(k,k,b.kind)).join("")}</select></label>${field("batch-count","How many?",b.count,"number",'min="1" max="100"')}${field("batch-start","Start at (blank = next)",b.start,"number",'min="1" max="99999"')}</div>${button("Add numbered fixtures","add-numbered")}</details>
       <div class="section-head"><h3>Connected items <small>${c.fixtures.length}</small></h3>${button("+ Add fixture","add-fixture")}</div>
-      <div class="fixtures">${c.fixtures.map((f,i)=>`<fieldset><legend>Fixture ${i+1}</legend><div class="form-grid">${field(`room-${i}`,"Room",f.room,"text",'required maxlength="200" list="room-options" placeholder="Kitchen"')}${field(`fixture-${i}`,"Fixture / location",f.name,"text",'required maxlength="200" placeholder="Outlet beside refrigerator"')}</div><div class="form-grid"><label>Type<select name="kind-${i}">${kinds.map(k=>option(k,k,f.kind)).join("")}</select></label>${field(`fixture-notes-${i}`,"Notes",f.notes,"text",'maxlength="2000" placeholder="GFCI protected, etc."')}</div>${this.connectionFields(f,i)}<div class="photo-editor">${f.photo_id ? this.photoMarkup(f) : ""}<input type="file" accept="image/*" data-photo-input="${i}" hidden><div class="photo-actions">${button(f.photo_id ? "Replace photo" : "Add photo","choose-photo",`data-index="${i}"`)}${f.photo_id ? button("Remove photo","remove-photo",`data-index="${i}" class="text-button danger"`) : ""}<span class="photo-status" data-photo-status="${i}" role="status"></span></div></div><div class="fixture-actions">${button("Duplicate fixture","duplicate-fixture",`class="text-button" data-index="${i}"`)}${button("Remove fixture","remove-fixture",`class="text-button danger" data-index="${i}"`)}</div></fieldset>`).join("") || '<p class="hint">Add lights, outlets or appliances to make this breaker easier to find.</p>'}</div>
-      <p class="form-error" role="alert"></p><div class="dialog-actions">${this.selectedPanel.circuits.some(x=>x.id===c.id) ? button("Delete circuit","remove-circuit",'class="danger"') : ""}<button type="submit" class="primary">Save breaker</button>${this.view==="mapping" ? '<button type="submit" name="flow" value="next">Apply & next unchecked</button>' : ""}</div><p class="hint">Changes are saved automatically. If saving fails, your edits remain available to retry.</p></form>`,"circuit");
+      <div class="fixtures">${c.fixtures.map((f,i)=>`<fieldset><legend>Fixture ${i+1}</legend><div class="form-grid">${field(`room-${i}`,"Room",f.room,"text",'required maxlength="200" list="room-options" placeholder="Kitchen"')}${field(`fixture-${i}`,"Fixture / location",f.name,"text",'required maxlength="200" placeholder="Outlet beside refrigerator"')}</div><div class="form-grid"><label>Type<select name="kind-${i}">${kinds.map(k=>option(k,k,f.kind)).join("")}</select></label>${field(`fixture-notes-${i}`,"Notes",f.notes,"text",'maxlength="2000" placeholder="GFCI protected, etc."')}</div>${this.areaField(f,i)}${this.connectionFields(f,i)}<div class="photo-editor">${f.photo_id ? this.photoMarkup(f) : ""}<input type="file" accept="image/*" data-photo-input="${i}" hidden><div class="photo-actions">${button(f.photo_id ? "Replace photo" : "Add photo","choose-photo",`data-index="${i}"`)}${f.photo_id ? button("Remove photo","remove-photo",`data-index="${i}" class="text-button danger"`) : ""}<span class="photo-status" data-photo-status="${i}" role="status"></span></div></div><div class="fixture-actions">${button("Duplicate fixture","duplicate-fixture",`class="text-button" data-index="${i}"`)}${button("Remove fixture","remove-fixture",`class="text-button danger" data-index="${i}"`)}</div></fieldset>`).join("") || '<p class="hint">Add lights, outlets or appliances to make this breaker easier to find.</p>'}</div>
+      <p class="form-error" role="alert"></p><div class="dialog-actions">${panelCircuits(this.selectedPanel).some(x=>x.id===c.id) ? button("Delete circuit","remove-circuit",'class="danger"') : ""}<button type="submit" class="primary">Save breaker</button>${this.view==="mapping" ? '<button type="submit" name="flow" value="next">Apply & next unchecked</button>' : ""}</div><p class="hint">Changes are saved automatically. If saving fails, your edits remain available to retry.</p></form>`,"circuit");
+  }
+  handleFields(c) {
+    const b=this.selectedPanel.breakers.find(b=>b.id===c.breakerId);
+    if(!b)throw new Error("The physical breaker no longer exists.");
+    const choices=handleSets(b.type,b.span).filter(hs=>hs.every(h=>!b.circuits.some(x=>x.id!==c.id&&x.handles.includes(h))));
+    return `<div class="form-grid">${field("amps","Breaker size (amps)",c.amps,"number",'required min="1" max="1200"')}<label>Assigned handles<select name="handles" aria-label="Assigned handles">${choices.map(hs=>option(hs.join(","),handleLabel(b,hs),c.handles.join(","))).join("")}</select></label></div><p class="hint">A tied pair is one circuit. Move the breaker body in its hardware settings.</p>`;
+  }
+  areaField(f,i) {
+    const areas=this.areaNames(), ids=Object.keys(areas).filter(id=>typeof areas[id]==="string"&&/^[a-z0-9_]{1,255}$/.test(id)).sort((a,b)=>areas[a].localeCompare(areas[b]));
+    const persisted=(this.editor.originalFixtureIds.has(f.id)||this.editor.unlinkedCopies.has(f.id)), selected=f.area_id||(persisted?"":":auto:");
+    return `<label>Home Assistant area<select name="area-${i}" aria-label="Home Assistant area">${option(":auto:","Match room name",selected)}${option("","Free-text room (not linked)",selected)}${f.area_id&&!ids.includes(f.area_id)?option(f.area_id,`Unavailable area · ${f.area_id}`,selected):""}${ids.map(id=>option(id,areas[id],selected)).join("")}</select></label>`;
   }
   addNumbered() {
     this.readCircuitForm();
@@ -430,7 +531,9 @@ class BreakerBoard extends HTMLElement {
   }
   readCircuitForm() {
     const form = this.shadowRoot.querySelector("#circuit-form"), data = new FormData(form), c = this.editor.value;
-    Object.assign(c,{name:data.get("name"),slot:Number(data.get("slot")),amps:Number(data.get("amps")),poles:Number(data.get("poles")),tandem:data.get("tandem"),notes:data.get("notes"),verified:data.get("verified")});
+    Object.assign(c,{name:data.get("name"),amps:Number(data.get("amps")),notes:data.get("notes"),verified:data.get("verified")});
+    if(data.has("handles")) c.handles=String(data.get("handles")).split(",").map(Number);
+    else Object.assign(c,{slot:Number(data.get("slot")),poles:Number(data.get("poles")),tandem:data.get("tandem")});
     const optional=(target,key,value)=>{if(value) target[key]=value;else delete target[key];};
     for(const kind of ["power","energy"]) {
       const id=String(data.get(`${kind}_entity_id`) || "").trim(), state=this._hass?.states?.[id];
@@ -438,7 +541,11 @@ class BreakerBoard extends HTMLElement {
       optional(c,`${kind}_entity_id`,id);
     }
     c.fixtures.forEach((f,i)=>{
+      const previous={room:f.room,area_id:f.area_id};
       Object.assign(f,{room:data.get(`room-${i}`),name:data.get(`fixture-${i}`),kind:data.get(`kind-${i}`),notes:data.get(`fixture-notes-${i}`)});
+      const chosen=data.get(`area-${i}`);
+      const nextArea=chosen===":auto:"?areaFor(f.room,this.areaNames(),previous):chosen||"";
+      optional(f,"area_id",nextArea);
       const entity=String(data.get(`entity-${i}`) || "").trim(), device=String(data.get(`device-${i}`) || "");
       const known=this.inventory.entities.find(e=>e.entity_id===entity);
       if(device && known?.device_id && device!==known.device_id) throw new Error("The selected entity belongs to a different Home Assistant device.");
@@ -449,13 +556,18 @@ class BreakerBoard extends HTMLElement {
     event.preventDefault();
     if(this.busy) return;
     try {
-      if(event.target.id === "quick-label-form") {
+      if(event.target.id==="hardware-form") {
+        const b=this.readHardwareForm(), candidate=clone(this.doc), p=candidate.panels.find(x=>x.id===this.panelId), i=p.breakers.findIndex(x=>x.id===b.id);
+        if(i<0)p.breakers.push(b);else p.breakers[i]=b;
+        this.doc=validate(candidate);this.dirty=true;this.closeDialog();await this.save();
+        if(!this.dirty)this.hardwareDialog(this.selectedPanel.breakers.find(x=>x.id===b.id));
+      } else if(event.target.id === "quick-label-form") {
         const data=new FormData(event.target), candidate=clone(this.doc), p=candidate.panels.find(x=>x.id===this.panelId);
         for(const slot of this.editor.slots) {
           const name=String(data.get("name-"+slot)||"").trim(), amps=Number(data.get("amps-"+slot));
           if(!name) continue;
           if(!Number.isInteger(amps)||amps<1||amps>1200) throw new Error("Enter the marked amperage for breaker "+slot+".");
-          p.circuits.push({id:uid(),slot,poles:1,tandem:"",amps,name,notes:"",verified:"",fixtures:[]});
+          putCircuit(p,{id:uid(),slot,poles:1,tandem:"",amps,name,notes:"",verified:"",fixtures:[]});
         }
         this.doc=validate(candidate); this.dirty=true; this.closeDialog();
         await this.save();
@@ -470,8 +582,7 @@ class BreakerBoard extends HTMLElement {
       } else if(event.target.id === "circuit-form") {
         this.readCircuitForm();
         const candidate = clone(this.doc), p = candidate.panels.find(x=>x.id===this.panelId), c = this.editor.value;
-        const i = p.circuits.findIndex(x=>x.id===c.id);
-        if(i<0) p.circuits.push(c); else p.circuits[i]=c;
+        putCircuit(p,c);
         this.doc=validate(candidate); this.dirty=true;
         this.lastRoom=c.fixtures.at(-1)?.room || this.lastRoom;
         const advance=event.submitter?.value === "next", previousId=c.id;
@@ -500,13 +611,13 @@ class BreakerBoard extends HTMLElement {
     if(!this.editable || this.busy) return;
     this.busy=true; this.render();
     try {
-      const candidate=validate(clone(this.doc));
+      const candidate=validate(areaRooms(clone(this.doc),this.areaNames()));
       for(const id of photoIds(candidate)) if(this.pendingPhotos[id]) {
         const result=await this._hass.callWS({type:"breakerboard/photo/upload",expected_id:id,data:this.pendingPhotos[id]});
         if(result.photo_id!==id) throw new Error("Restored photo ID does not match its backup.");
       }
       const result=await this._hass.callWS({type:"breakerboard/save",document:candidate});
-      this.doc=validate(result.document); this.undoSnapshot=this.savedSnapshot || null; this.savedSnapshot=clone(this.doc); this.canEdit=result.can_edit; this.dirty=false; this.pendingPhotos={}; this.message="Directory saved.";
+      this.doc=areaRooms(validate(result.document),this.areaNames()); this.undoSnapshot=this.savedSnapshot || null; this.savedSnapshot=clone(this.doc); this.canEdit=result.can_edit; this.dirty=false; this.pendingPhotos={}; this.message="Directory saved.";
     } catch(err) { this.message=err.message || String(err); }
     finally { this.busy=false; this.render(); }
   }
@@ -525,7 +636,7 @@ class BreakerBoard extends HTMLElement {
     try {
       if(!file) return;
       if(file.size>MAX_BACKUP_BYTES) throw new Error("Backup exceeds 64 MB.");
-      const imported=parseBackup(JSON.parse(await file.text())), candidate=imported.document;
+      const imported=parseBackup(JSON.parse(await file.text()),this.areaNames()), candidate=areaRooms(imported.document,this.areaNames());
       if(!confirm("Replace this directory with the imported backup? Changes remain unsaved until you choose Save changes.")) return;
       candidate.revision=this.doc.revision;
       this.doc=candidate;this.pendingPhotos=imported.photos; this.panelId=candidate.panels[0]?.id; this.dirty=true; this.message="Backup imported. Review it, then Save changes."; this.render();
