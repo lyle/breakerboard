@@ -152,7 +152,7 @@ async def main():
         await exported.save_as(backup_path)
         import json
         exported_doc = json.loads(backup_path.read_text())
-        assert exported_doc["panels"][0]["circuits"][0]["name"] == "Local unsaved edit"
+        assert exported_doc["panels"][0]["breakers"][0]["circuits"][0]["name"] == "Local unsaved edit"
         page.once("dialog", lambda dialog: dialog.accept())
         await page.locator(".more-actions summary").click()
         await page.get_by_role("button", name="Reload", exact=True).click()
@@ -247,7 +247,7 @@ async def main():
         await media_export.save_as(media_path)
         media_bundle = json.loads(media_path.read_text())
         assert media_bundle["format"] == "breakerboard-backup"
-        fixture = media_bundle["document"]["panels"][0]["circuits"][0]["fixtures"][0]
+        fixture = media_bundle["document"]["panels"][0]["breakers"][0]["circuits"][0]["fixtures"][0]
         assert fixture["device_id"] == "sample-plug" and fixture["entity_id"] == "sensor.counter_plug_power"
         assert media_bundle["photos"][fixture["photo_id"]].startswith("/9j/")
         await page.evaluate("localStorage.removeItem('breakerboard-demo-photos-v1')")
@@ -279,6 +279,49 @@ async def main():
         assert "410 W" in await breaker.inner_text()
         await page.get_by_role("button", name="Energy", exact=True).click()
         await page.get_by_text("Local unsaved edit", exact=True).first.wait_for()
+        # A fresh directory exercises real quad editing and area renaming end to end.
+        physical_context = await browser.new_context(viewport={"width":390,"height":844},has_touch=True)
+        physical = await physical_context.new_page()
+        physical.on("pageerror", lambda err: errors.append(str(err)))
+        await physical.goto(base)
+        await physical.get_by_role("heading",name="Main panel",exact=True).wait_for()
+        await physical.get_by_role("button",name="+ Physical breaker",exact=True).click()
+        await physical.get_by_label("Starting space",exact=True).fill("20")
+        await physical.get_by_label("Hardware type",exact=True).select_option("quad")
+        await physical.get_by_label("Part number",exact=True).fill("Q-TEST-50")
+        await physical.get_by_role("button",name="Save physical breaker",exact=True).click()
+        await physical.get_by_label("Available handles",exact=True).select_option("1,2")
+        await physical.get_by_role("button",name="Add circuit",exact=True).click()
+        await physical.get_by_label("Circuit name",exact=True).fill("Test oven")
+        await physical.get_by_label("Breaker size (amps)",exact=True).fill("50")
+        await physical.get_by_role("button",name="Save breaker",exact=True).click()
+        await physical.get_by_role("button",name="Breaker 20B/22A: Test oven",exact=True).wait_for()
+        await physical.get_by_role("button",name="Physical breaker 20/22, quad",exact=True).click()
+        assert await physical.get_by_label("Part number",exact=True).input_value()=="Q-TEST-50"
+        await physical.get_by_role("button",name="Close",exact=True).click()
+        await physical.get_by_role("button",name="Realistic look",exact=True).click()
+        assert await physical.locator(".board.realistic").count()==1
+        await physical.get_by_role("button",name="Theme look",exact=True).click()
+        await physical.locator("breakerboard-panel").evaluate("""e => {e.hass={...e._hass,areas:{kitchen:{name:"Kitchen"}}}}""")
+        await physical.get_by_role("button",name="Breaker 1: Kitchen counter",exact=True).click()
+        await physical.get_by_label("Home Assistant area",exact=True).first.select_option("kitchen")
+        await physical.locator("details").filter(has=physical.get_by_text("Notes and checked date",exact=True)).evaluate("e=>e.open=true")
+        await physical.get_by_role("button",name="I checked this today",exact=True).click()
+        date=await physical.get_by_label("Mapping verified on (leave blank until checked)").input_value()
+        await physical.get_by_role("button",name="Save breaker",exact=True).click()
+        await physical.get_by_role("status").filter(has_text="Directory saved").wait_for()
+        await physical.get_by_role("button",name="Breaker 1: Kitchen counter",exact=True).click()
+        await physical.locator("breakerboard-panel").evaluate("""e => {e.hass={...e._hass,areas:{kitchen:{name:"New kitchen"},other:{name:"Kitchen"}}}}""")
+        await physical.get_by_role("button",name="Save breaker",exact=True).click()
+        await physical.get_by_role("status").filter(has_text="Directory saved").wait_for()
+        restored=await physical.evaluate("""JSON.parse(localStorage.getItem('breakerboard-demo-v1'))""")
+        linked=next(c for b in restored["panels"][0]["breakers"] for c in b["circuits"] if c["id"]=="c-1")
+        assert linked["fixtures"][0]["area_id"]=="kitchen"
+        assert linked["fixtures"][0]["room"]=="New kitchen"
+        assert linked["verified"]==date
+        await physical.get_by_role("button",name="Rooms",exact=True).click()
+        await physical.get_by_role("heading",name="New kitchen",exact=False).wait_for()
+        await physical_context.close()
         assert not errors, errors
         print("PASS: full directory workflows, guided mapping, printing, photo upload/export/restore, read-only photo viewing, device/entity mapping, native entity details and optional live circuit monitors")
         await browser.close()

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Physical breaker records: standard, tandem and quad bodies with optional part numbers, hardware notes, tied handle assignments and a realistic appearance option.
+- Persistent Home Assistant area IDs, explicit area selection and automatic rename refresh.
+- Lossless schema 1/2 → 3 migration with a durable pre-upgrade rollback copy, consistent backup size validation and preserved circuit/fixture IDs.
+- Convert legacy tandem workarounds to quads; explicitly combine tied halves while safeguarding mappings.
+- Thanks to **Lyle Troxell (@lyle)** for the original area ID implementation and migration/cache work ([#10](https://github.com/rynecoop/breakerboard/pull/10)) and the physical breaker architecture proposal ([#11](https://github.com/rynecoop/breakerboard/issues/11)).
+
 ## 0.4.3
 
 - Find Home Assistant entities by name and tap to link them

@@ -54,8 +54,15 @@ def bump(new: str, notes: str) -> None:
     replace(readme, rf"(\*\*Status: ){old}", rf"\g<1>{new}", 0)
     changelog = ROOT / "CHANGELOG.md"
     text = changelog.read_text()
-    body = notes.strip() or "- Maintenance release."
+    # Carry maintainer-written notes and contributor acknowledgements into the
+    # release instead of leaving a stale Unreleased section below it.
+    pending = re.search(r"(?m)^## Unreleased\s*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+    summary = pending.group(1).strip() if pending else ""
+    if pending:
+        text = text[:pending.start()] + text[pending.end():]
+    body = "\n\n".join(part for part in (summary, notes.strip()) if part) or "- Maintenance release."
     changelog.write_text(text.replace("# Changelog\n", f"# Changelog\n\n## {new}\n\n{body}\n", 1))
+
 
 
 def main() -> None:

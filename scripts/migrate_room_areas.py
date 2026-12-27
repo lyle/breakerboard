@@ -14,7 +14,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_components" / "breakerboard"))
-from model import migrate_document, validate_document  # noqa: E402
+from model import iter_circuits, migrate_document, validate_document  # noqa: E402
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("input", type=Path)
@@ -30,7 +30,7 @@ document = validate_document(migrate_document(backup["document"] if bundle else 
 if args.output.exists():
     raise FileExistsError("Choose a new output path; existing backups are not overwritten.")
 args.output.write_text(json.dumps(backup | {"document": document} if bundle else document, indent=2) + "\n")
-fixtures = [f for p in document["panels"] for c in p["circuits"] for f in c["fixtures"]]
+fixtures = [f for c in iter_circuits(document) for f in c["fixtures"]]
 text = sorted({f["room"].strip() for f in fixtures if not f.get("area_id")}, key=str.casefold)
 print(f"Linked {sum('area_id' in f for f in fixtures)} of {len(fixtures)} fixtures to areas in {args.output}")
 if text:

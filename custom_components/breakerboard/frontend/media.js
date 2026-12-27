@@ -19,8 +19,9 @@ export function parseBackup(value, areas={}) {
     if(!/^[0-9a-f]{64}$/.test(id) || typeof data!=="string" || data.length>699052
       || !data.startsWith("/9j/") || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new Error("Invalid JPEG in photo backup.");
   }
-  if(new TextEncoder().encode(JSON.stringify(value)).length>MAX_BACKUP_BYTES) throw new Error("Photo backup exceeds 64 MB. Use a full Home Assistant backup for larger collections.");
-  return {document,photos,backup:value};
+  const backup={...value,document};
+  if(new TextEncoder().encode(JSON.stringify(backup)).length>MAX_BACKUP_BYTES) throw new Error("Photo backup exceeds 64 MB. Use a full Home Assistant backup for larger collections.");
+  return {document,photos,backup};
 }
 export function monitorCompatible(entityId,state,kind) {
   if(!entityId.startsWith("sensor.") || !state) return false;

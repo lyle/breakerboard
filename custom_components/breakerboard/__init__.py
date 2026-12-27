@@ -33,7 +33,8 @@ async def async_setup(hass, config):
 
 async def async_setup_entry(hass, entry):
     """Load shared storage and add a sidebar page automatically."""
-    repository = DirectoryRepository(Store(hass, 1, f"{DOMAIN}.directory"))
+    repository = DirectoryRepository(Store(hass, 1, f"{DOMAIN}.directory"),
+                                     Store(hass, 1, f"{DOMAIN}.directory.pre_v3"))
     await repository.load(_areas(hass))
     await panel_custom.async_register_panel(
         hass,

@@ -83,15 +83,20 @@ async def run():
                 read = await ws.receive_json()
                 assert read["success"] and read["result"]["can_edit"], read
                 doc = read["result"]["document"]
-                migrated = deepcopy(legacy) | {"schema_version": 2}
-                migrated["panels"][0]["circuits"][0]["fixtures"][0]["area_id"] = office.id
+                migrated = deepcopy(legacy) | {"schema_version": 3}
+                old_circuit = migrated["panels"][0].pop("circuits")[0]
+                for key in ("slot", "poles", "tandem"): old_circuit.pop(key)
+                old_circuit["handles"] = [0]
+                old_circuit["fixtures"][0]["area_id"] = office.id
+                migrated["panels"][0]["breakers"] = [{"id": "physical-1", "slot": 1, "span": 1, "type": "standard", "part_number": "", "notes": "", "circuits": [old_circuit]}]
                 assert doc == migrated, "An existing version 1 directory did not link its room to the area"
-                assert await Store(hass, 1, "breakerboard.directory").async_load() == legacy, "Loading rewrote storage"
+                assert await Store(hass, 1, "breakerboard.directory").async_load() == migrated, "Migration was not persisted"
+                assert await Store(hass, 1, "breakerboard.directory.pre_v3").async_load() == legacy, "Rollback copy not saved"
                 await watch.send_json({"id": 1, "type": "breakerboard/subscribe"})
                 assert (await watch.receive_json())["success"]
                 assert (await watch.receive_json())["event"]["revision"] == 0
                 doc["panels"] = [{"id": "p-1", "name": "Lab panel", "location": "Test only",
-                                  "spaces": 30, "main_amps": 200, "circuits": []}]
+                                  "spaces": 30, "main_amps": 200, "breakers": []}]
                 await ws.send_json({"id": 2, "type": "breakerboard/save", "document": doc})
                 saved = await ws.receive_json()
                 assert saved["success"], saved
@@ -135,10 +140,10 @@ async def run():
                 await watch.send_json({"id": 5, "type": "breakerboard/photo/get", "photo_id": photo_id})
                 assert not (await watch.receive_json())["success"], "Unattached photos must not be visible to viewers"
                 enhanced = deepcopy(saved["result"]["document"])
-                enhanced["panels"][0]["circuits"] = [{"id": "photo-circuit", "slot": 1, "poles": 1, "tandem": "", "amps": 15,
+                enhanced["panels"][0]["breakers"] = [{"id": "photo-breaker", "slot": 1, "type": "quad", "span": 2, "part_number": "LAB-QUAD", "notes": "", "circuits": [{"id": "photo-circuit", "handles": [1, 2], "amps": 15,
                     "name": "Photo circuit", "notes": "", "verified": "", "power_entity_id": "sensor.lab_circuit_power", "fixtures": [
                     {"id": "photo-fixture", "room": "Office", "name": "Desk plug", "kind": "outlet", "notes": "",
-                     "area_id": office.id, "device_id": device.id, "entity_id": entity.entity_id, "photo_id": photo_id}]}]
+                     "area_id": office.id, "device_id": device.id, "entity_id": entity.entity_id, "photo_id": photo_id}]}]}]
                 await ws.send_json({"id": 8, "type": "breakerboard/save", "document": enhanced})
                 enhanced_saved = await ws.receive_json()
                 assert enhanced_saved["success"], enhanced_saved
@@ -147,7 +152,7 @@ async def run():
                 visible = await watch.receive_json()
                 assert visible["success"] and visible["result"]["data"] == canonical["result"]["data"]
                 missing = deepcopy(enhanced_saved["result"]["document"])
-                missing["panels"][0]["circuits"][0]["fixtures"][0]["photo_id"] = "a" * 64
+                missing["panels"][0]["breakers"][0]["circuits"][0]["fixtures"][0]["photo_id"] = "a" * 64
                 await ws.send_json({"id": 9, "type": "breakerboard/save", "document": missing})
                 rejected = await ws.receive_json()
                 assert not rejected["success"] and rejected["error"]["code"] == "invalid_directory", rejected

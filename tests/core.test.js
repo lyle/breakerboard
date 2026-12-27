@@ -1,31 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {sample} from "../demo/sample.js";
+import {sample,legacySample} from "../demo/sample.js";
 import {escapeHTML, label, matches, validate, printHTML, allFixtures, roomNames,
-  numberedFixtures, copyFixture, needsVerification, localDate, printOptions, uid, areaFor, migrate, areaRooms} from "../custom_components/breakerboard/frontend/core.js";
+  numberedFixtures, copyFixture, needsVerification, localDate, printOptions, uid, areaFor, migrate, areaRooms, panelCircuits, rawCircuits} from "../custom_components/breakerboard/frontend/core.js";
 
 test("generic demo has valid full, paired and tandem breakers",()=>{
   validate(sample);
-  assert.equal(label(sample.panels[0].circuits[1]),"2/4");
-  assert.equal(label(sample.panels[0].circuits.at(-1)),"29B");
+  assert.equal(label(panelCircuits(sample.panels[0])[1]),"2/4");
+  assert.equal(label(panelCircuits(sample.panels[0]).at(-1)),"29B");
 });
 test("search finds fixtures, rooms, notes and paired numbers",()=>{
-  assert.ok(matches(sample.panels[0].circuits[0],"Kitchen counter"));
-  assert.ok(matches(sample.panels[0].circuits[1],"2/4"));
-  assert.ok(matches(sample.panels[0].circuits[6],"WORKBENCH"));
-  assert.ok(!matches(sample.panels[0].circuits[0],"garage"));
+  assert.ok(matches(panelCircuits(sample.panels[0])[0],"Kitchen counter"));
+  assert.ok(matches(panelCircuits(sample.panels[0])[1],"2/4"));
+  assert.ok(matches(panelCircuits(sample.panels[0])[6],"WORKBENCH"));
+  assert.ok(!matches(panelCircuits(sample.panels[0])[0],"garage"));
 });
 test("import rejects overlapping circuits and impossible dates",()=>{
   const d=structuredClone(sample);
-  d.panels[0].circuits[1].slot=1;
+  d.panels[0].breakers[1].slot=1;
   assert.throws(()=>validate(d),/Overlapping/);
   const e=structuredClone(sample);
-  e.panels[0].circuits[0].verified="2026-02-30";
+  rawCircuits(e.panels[0])[0].verified="2026-02-30";
   assert.throws(()=>validate(e),/date/);
 });
 test("malformed fields fail before the renderer sees them",()=>{
   for(const broken of [null, [], {}, {schema_version:1,revision:0,panels:[{}]}]) assert.throws(()=>validate(broken));
-  const d=structuredClone(sample); d.panels[0].circuits[0].fixtures=[null];
+  const d=structuredClone(sample); rawCircuits(d.panels[0])[0].fixtures=[null];
   assert.throws(()=>validate(d));
 });
 test("user strings are escaped in print HTML and compact print hides details",()=>{
@@ -71,12 +71,12 @@ test("mapping queue orders tandem halves and omits dated circuits",()=>{
   assert.equal(needsVerification(sample.panels[0],"workbench").length,1);
 });
 test("room suggestions deduplicate spelling case without rewriting records",()=>{
-  const d=structuredClone(sample), fixture=structuredClone(d.panels[0].circuits[0].fixtures[0]);
-  d.panels[0].circuits[0].fixtures.push({...fixture,id:"another",room:"kitchen"});
+  const d=structuredClone(sample), fixture=structuredClone(rawCircuits(d.panels[0])[0].fixtures[0]);
+  rawCircuits(d.panels[0])[0].fixtures.push({...fixture,id:"another",room:"kitchen"});
   const names=roomNames(d);
   assert.equal(names.filter(r=>r.toLowerCase()==="kitchen").length,1);
   assert.equal(allFixtures(d).length,allFixtures(sample).length+1);
-  assert.equal(d.panels[0].circuits[0].fixtures.at(-1).room,"kitchen");
+  assert.equal(rawCircuits(d.panels[0])[0].fixtures.at(-1).room,"kitchen");
 });
 test("verification uses the user's local calendar date",()=>{
   const d=new Date(2026,11,4,0,1);
@@ -102,22 +102,22 @@ test("IDs also work on local HTTP URLs without randomUUID",()=>{
 const areas={lanai:"Lanai",kitchen:"Kitchen",den:"Den",den_2:" den"};
 const roomsOf=d=>allFixtures(d).map(f=>[f.room,f.area_id]);
 test("version 1 rooms link to one matching area and otherwise stay text",()=>{
-  const old={...structuredClone(sample),schema_version:1}, f=old.panels[0].circuits[0].fixtures;
+  const old={...structuredClone(legacySample),schema_version:1}, f=old.panels[0].circuits[0].fixtures;
   f.splice(0,f.length,{id:"a",room:" lanai ",name:"Outlet",kind:"outlet",notes:""},{id:"b",room:"DEN",name:"Light",kind:"light",notes:""},{id:"c",room:"Garage",name:"Plug",kind:"outlet",notes:""});
   const before=structuredClone(old), migrated=migrate(old,areas);
   assert.deepEqual(old,before);
-  assert.equal(migrated.schema_version,2);
+  assert.equal(migrated.schema_version,3);
   assert.deepEqual(roomsOf(migrated).slice(0,3),[[" lanai ","lanai"],["DEN",undefined],["Garage",undefined]]);
-  assert.deepEqual(roomsOf(migrate(old)),roomsOf(old));
+  assert.deepEqual(roomsOf(migrate(old)),old.panels.flatMap(p=>p.circuits.flatMap(c=>c.fixtures.map(f=>[f.room,f.area_id]))));
   f[0].area_id="lanai"; assert.throws(()=>migrate(old,areas),/fixture fields/);
 });
 test("current directories are not relinked",()=>{
-  const d=structuredClone(sample); d.panels[0].circuits[0].fixtures[0].area_id="lanai";
+  const d=structuredClone(sample); rawCircuits(d.panels[0])[0].fixtures[0].area_id="lanai";
   assert.equal(migrate(d,areas),d);
   assert.equal(validate(d),d);
 });
 test("a renamed area keeps its link and shows the new name",()=>{
-  const d=structuredClone(sample), f=d.panels[0].circuits[0].fixtures[0];
+  const d=structuredClone(sample), f=rawCircuits(d.panels[0])[0].fixtures[0];
   Object.assign(f,{room:"Lanai",area_id:"lanai"});
   areaRooms(d,{lanai:"Patio"});
   assert.equal(f.room,"Patio");
@@ -130,7 +130,7 @@ test("a renamed area keeps its link and shows the new name",()=>{
 });
 test("malformed area IDs are rejected",()=>{
   for(const bad of ["Lanai","living room","../lanai","lanai.x","a".repeat(256),5,null]) {
-    const d=structuredClone(sample); d.panels[0].circuits[0].fixtures[0].area_id=bad;
+    const d=structuredClone(sample); rawCircuits(d.panels[0])[0].fixtures[0].area_id=bad;
     assert.throws(()=>validate(d),/area ID/);
   }
   assert.equal(areaFor("Bad",{"Bad Area":"Bad"}),"");

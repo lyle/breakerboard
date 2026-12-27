@@ -21,9 +21,10 @@ def circuit(slot=1, **updates):
     return value | updates
 
 
-def document(*circuits, version=2):
-    return {"schema_version": version, "revision": 0, "panels": [{"id": "p-1", "name": "Main panel",
+def document(*circuits, version=None):
+    legacy = {"schema_version": version if version is not None else 2, "revision": 0, "panels": [{"id": "p-1", "name": "Main panel",
             "location": "Basement", "spaces": 30, "main_amps": 200, "circuits": list(circuits)}]}
+    return legacy if version is not None else model.migrate_document(legacy)
 
 
 def fixture(room, number=1, **updates):
@@ -63,7 +64,7 @@ class ModelTests(unittest.TestCase):
         result = model.validate_document(value)
         result["panels"][0]["name"] = "Changed"
         self.assertEqual(value["panels"][0]["name"], "Main panel")
-        value["panels"][0]["circuits"][0]["fixtures"][0]["room"] = ""
+        value["panels"][0]["breakers"][0]["circuits"][0]["fixtures"][0]["room"] = ""
         with self.assertRaises(model.InvalidDirectory):
             model.validate_document(value)
 
@@ -80,7 +81,7 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(model.referenced_photos(value), {"a" * 64})
         for field, invalid in (("photo_id", "../../private"), ("entity_id", "javascript:bad"), ("device_id", "path/to/device")):
             broken = deepcopy(value)
-            broken["panels"][0]["circuits"][0]["fixtures"][0][field] = invalid
+            broken["panels"][0]["breakers"][0]["circuits"][0]["fixtures"][0][field] = invalid
             with self.assertRaises(model.InvalidDirectory):
                 model.validate_document(broken)
         with self.assertRaises(model.InvalidDirectory):
@@ -99,8 +100,8 @@ class MigrationTests(unittest.TestCase):
         before = deepcopy(old)
         migrated = model.migrate_document(old, AREAS)
         self.assertEqual(old, before)
-        self.assertEqual(migrated["schema_version"], 2)
-        fixtures = migrated["panels"][0]["circuits"][0]["fixtures"]
+        self.assertEqual(migrated["schema_version"], 3)
+        fixtures = migrated["panels"][0]["breakers"][0]["circuits"][0]["fixtures"]
         self.assertEqual([f.get("area_id") for f in fixtures], ["lanai", "living_room", None])
         self.assertEqual([f["room"] for f in fixtures], [" lanai ", "LIVING ROOM", "Garage"])
         self.assertEqual(model.validate_document(migrated), migrated)
@@ -109,16 +110,17 @@ class MigrationTests(unittest.TestCase):
         old = document(circuit(fixtures=[fixture("Den", 1), fixture("Office", 2), fixture("Attic", 3)]), version=1)
         areas = {"den": "Den", "den_2": " den", "Office": "Office", "attic": " ", "spare": None}
         migrated = model.migrate_document(old, areas)
-        self.assertFalse(any("area_id" in f for f in migrated["panels"][0]["circuits"][0]["fixtures"]))
-        self.assertEqual(migrated["panels"][0]["circuits"][0]["fixtures"],
+        self.assertFalse(any("area_id" in f for f in migrated["panels"][0]["breakers"][0]["circuits"][0]["fixtures"]))
+        self.assertEqual(migrated["panels"][0]["breakers"][0]["circuits"][0]["fixtures"],
                          old["panels"][0]["circuits"][0]["fixtures"])
 
     def test_current_documents_are_not_relinked(self):
         current = document(circuit(fixtures=[fixture("Kitchen", 1), fixture("Patio", 2, area_id="lanai")]))
         self.assertIs(model.migrate_document(current, AREAS), current)
         self.assertEqual(model.migrate_document(current, {"lanai": "Patio", "kitchen": "Kitchen"}), current)
-        for hostile in (None, [], {"schema_version": 99}):
-            self.assertIs(model.migrate_document(hostile, AREAS), hostile)
+        for hostile in (None, [], {"schema_version": 99}, {"schema_version": True}, {"schema_version": 1.0}):
+            with self.assertRaises(model.InvalidDirectory):
+                model.migrate_document(hostile, AREAS)
 
     def test_invalid_v1_documents_are_rejected_not_migrated(self):
         with self.assertRaises(model.InvalidDirectory):
@@ -126,14 +128,16 @@ class MigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(model.InvalidDirectory, "Unknown"):
             model.migrate_document(document(circuit(fixtures=[fixture("Lanai", area_id="lanai")]), version=1), AREAS)
 
-    def test_links_that_would_exceed_size_limit_keep_text_rooms(self):
+    def test_near_limit_legacy_migration_keeps_all_data(self):
         old = document(*[circuit(n, fixtures=[fixture("Lanai", f"{n}-{i}", notes="x" * 2000) for i in range(300)])
                          for n in (1, 2, 3)], circuit(4), version=1)
         extra = old["panels"][0]["circuits"][-1]["fixtures"]
-        while (gap := model.MAX_BYTES - len(json.dumps(old, ensure_ascii=False).encode())) > 200:
+        while (gap := model.LEGACY_MAX_BYTES - len(json.dumps(old, ensure_ascii=False).encode())) > 200:
             extra.append(fixture("Garage", f"g-{len(extra)}", notes="x" * min(2000, gap - 150)))
         migrated = model.migrate_document(old, AREAS)
-        self.assertEqual(migrated, old | {"schema_version": 2})
+        self.assertEqual(migrated["schema_version"], 3)
+        self.assertEqual(sum(len(c["fixtures"]) for c in model.iter_circuits(migrated)), sum(len(c["fixtures"]) for c in old["panels"][0]["circuits"]))
+        self.assertEqual(next(model.iter_circuits(migrated))["fixtures"][0]["area_id"], "lanai")
 
     def test_old_export_migrates_with_script(self):
         old = document(circuit(fixtures=[fixture("Lanai", 1, photo_id="a" * 64), fixture("Garage", 2)]), version=1)
@@ -150,7 +154,7 @@ class MigrationTests(unittest.TestCase):
             self.assertIn("Garage", run.stdout)
             result = json.loads(target.read_text())
             self.assertEqual(result["photos"], bundle["photos"])
-            self.assertEqual([f.get("area_id") for f in result["document"]["panels"][0]["circuits"][0]["fixtures"]], ["lanai", None])
+            self.assertEqual([f.get("area_id") for f in result["document"]["panels"][0]["breakers"][0]["circuits"][0]["fixtures"]], ["lanai", None])
             again = subprocess.run([sys.executable, script, source, areas, target], capture_output=True, text=True)
             self.assertNotEqual(again.returncode, 0)
             self.assertEqual(json.loads(target.read_text()), result)
@@ -195,17 +199,19 @@ class RepositoryTests(unittest.IsolatedAsyncioTestCase):
         await restarted.load()
         self.assertEqual(restarted.read(), self.repo.read())
 
-    async def test_v1_storage_migrates_on_load_and_persists_on_save(self):
+    async def test_v1_storage_migrates_durably_and_keeps_rollback(self):
         self.store.value = document(circuit(fixtures=[fixture("Lanai")]), version=1)
         original = deepcopy(self.store.value)
+        backup = MemoryStore()
+        self.repo = model.DirectoryRepository(self.store, backup)
         await self.repo.load(AREAS)
-        self.assertEqual(self.repo.read()["panels"][0]["circuits"][0]["fixtures"][0]["area_id"], "lanai")
-        self.assertEqual(self.store.value, original)
-        await self.repo.save(self.repo.read())
-        self.assertEqual(self.store.value["schema_version"], 2)
+        self.assertEqual(self.repo.read()["panels"][0]["breakers"][0]["circuits"][0]["fixtures"][0]["area_id"], "lanai")
+        self.assertEqual(backup.value, original)
+        self.assertEqual(self.store.value["schema_version"], 3)
+        self.assertEqual(self.store.value["revision"], original["revision"])
         restarted = model.DirectoryRepository(self.store)
         await restarted.load({"lanai": "Patio"})  # Renaming the area keeps the link.
-        self.assertEqual(restarted.read()["panels"][0]["circuits"][0]["fixtures"][0]["area_id"], "lanai")
+        self.assertEqual(restarted.read()["panels"][0]["breakers"][0]["circuits"][0]["fixtures"][0]["area_id"], "lanai")
 
     async def test_broken_storage_is_not_silently_replaced(self):
         self.store.value = {"bad": "data"}

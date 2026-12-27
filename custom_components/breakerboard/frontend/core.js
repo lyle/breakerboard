@@ -11,15 +11,15 @@ export const uid = () => {
   const hex = [...bytes].map(n => n.toString(16).padStart(2,"0")).join("");
   return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
 };
-export const label = c => Array.from({length:c.poles}, (_, i) => c.slot + i * 2).join("/") + c.tandem;
+export const label = c => c.positionLabel || Array.from({length:c.poles}, (_, i) => c.slot + i * 2).join("/") + c.tandem;
 export const rooms = c => [...new Set(c.fixtures.map(f => f.room))].join(", ");
 export function matches(c, query, extra="") {
-  const haystack = [label(c), c.name, c.notes, c.power_entity_id || "", c.energy_entity_id || "", extra,
+  const haystack = [label(c), c.name, c.notes, c.power_entity_id || "", c.energy_entity_id || "", c.partNumber || "", c.breakerNotes || "", extra,
     ...c.fixtures.flatMap(f => [f.room, f.name, f.kind, f.notes, f.entity_id || "", f.device_id || ""])].join(" ").toLowerCase();
   return query.toLowerCase().trim().split(/\s+/).every(word => haystack.includes(word));
 }
 
-export const allFixtures = document => document.panels.flatMap(p => p.circuits.flatMap(c => c.fixtures));
+export const allFixtures = document => document.panels.flatMap(p => rawCircuits(p).flatMap(c => c.fixtures));
 export function roomNames(document) {
   const names = new Map();
   for (const f of allFixtures(document)) {
@@ -32,7 +32,7 @@ export function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
 }
 export function needsVerification(panel, query = "") {
-  return panel.circuits.filter(c => !c.verified && matches(c,query))
+  return panelCircuits(panel).filter(c => !c.verified && matches(c,query))
     .sort((a,b) => a.slot-b.slot || a.tandem.localeCompare(b.tandem));
 }
 export function numberedFixtures(existing, {room, prefix="Outlet", kind="outlet", count=4, start=null, notes=""}) {
@@ -56,7 +56,7 @@ export function numberedFixtures(existing, {room, prefix="Outlet", kind="outlet"
 }
 export function copyFixture(existing, fixture) {
   const numbered = fixture.name.match(/^(.*) #(\d+)$/);
-  if (numbered) return numberedFixtures(existing,{room:fixture.room,prefix:numbered[1],kind:fixture.kind,notes:fixture.notes,count:1})[0];
+  if (numbered) { const copy=numberedFixtures(existing,{room:fixture.room,prefix:numbered[1],kind:fixture.kind,notes:fixture.notes,count:1})[0]; return fixture.area_id ? {...copy,area_id:fixture.area_id} : copy; }
   const names = new Set(existing.filter(f => f.room.trim().toLowerCase() === fixture.room.trim().toLowerCase()).map(f => f.name.toLowerCase()));
   let number = 1, name;
   do { name = `${fixture.name.slice(0,180)} (copy${number === 1 ? "" : ` ${number}`})`; number++; } while (names.has(name.toLowerCase()));
@@ -79,75 +79,203 @@ export function printOptions({width=7.5,font=10,details=true,paper="letter",orie
   if (width > available + 0.0001) throw new Error("The legend is wider than this paper allows. Reduce the width or choose landscape.");
   return {width,font,details:Boolean(details),paper,orientation,cutline:Boolean(cutline)};
 }
-export function validate(document) {
-  const check = (ok, text) => { if (!ok) throw new Error(text); };
-  const text = (s, n, required=false) => typeof s === "string" && s.length <= n && (!required || s.trim());
-  const integer = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
-  const keys = (o, expected, optional=[]) => o && typeof o === "object" && !Array.isArray(o)
-    && expected.every(k=>Object.hasOwn(o,k)) && Object.keys(o).every(k=>expected.includes(k) || optional.includes(k));
-  const entity = id => text(id,255) && (!id || /^[a-z_][a-z0-9_]*\.[a-z0-9_]+$/.test(id));
-  check(keys(document, ["schema_version", "revision", "panels"]), "Invalid directory file.");
-  check(document.schema_version === 2 && integer(document.revision,0,Number.MAX_SAFE_INTEGER), "Unsupported directory version.");
-  check(Array.isArray(document.panels) && document.panels.length <= 50, "Use at most 50 panels.");
-  const ids = new Set();
-  const id = s => { check(typeof s === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(s) && !ids.has(s), "Invalid or duplicate ID."); ids.add(s); };
-  for (const p of document.panels) {
-    check(keys(p, ["id","name","location","spaces","main_amps","circuits"]), "Invalid panel fields."); id(p.id);
-    check(text(p.name,200,true) && text(p.location,200), "Enter a panel name and valid location.");
-    check(integer(p.spaces,2,120) && p.spaces % 2 === 0 && integer(p.main_amps,0,2000), "Panel spaces must be an even number from 2 to 120; check main rating.");
-    check(Array.isArray(p.circuits) && p.circuits.length <= 240, "Too many circuits.");
-    const occupied = new Set();
-    for (const c of p.circuits) {
-      check(keys(c,["id","slot","poles","tandem","amps","name","notes","verified","fixtures"],["power_entity_id","energy_entity_id"]), "Invalid circuit fields."); id(c.id);
-      for(const key of ["power_entity_id","energy_entity_id"]) if(Object.hasOwn(c,key)) check(entity(c[key]) && (!c[key] || c[key].startsWith("sensor.")), "Circuit monitors must be sensor entity IDs.");
-      check(integer(c.slot,1,p.spaces) && integer(c.poles,1,3), "Check starting space and poles.");
-      check(["","A","B"].includes(c.tandem) && (!c.tandem || c.poles === 1), "Tandem halves must be single pole.");
-      check(integer(c.amps,1,1200) && text(c.name,200,true) && text(c.notes,5000), "Enter a circuit name and valid rating.");
-      check(text(c.verified,10) && (!c.verified || (/^\d{4}-\d{2}-\d{2}$/.test(c.verified) && !Number.isNaN(Date.parse(c.verified)) && new Date(c.verified).toISOString().slice(0,10) === c.verified)), "Enter a valid verification date.");
-      for(let i=0;i<c.poles;i++) {
-        const slot = c.slot + i*2;
-        check(slot <= p.spaces, "Breaker extends past the panel.");
-        for(const lane of c.tandem ? [c.tandem] : ["A","B"]) {
-          const key = `${slot}${lane}`;
-          check(!occupied.has(key), `Overlapping breakers at space ${key}.`); occupied.add(key);
-        }
-      }
-      check(Array.isArray(c.fixtures) && c.fixtures.length <= 300, "Too many fixtures.");
-      for(const f of c.fixtures) {
-        check(keys(f,["id","room","name","kind","notes"],["device_id","entity_id","photo_id","area_id"]), "Invalid fixture fields."); id(f.id);
-        check(text(f.room,200,true) && text(f.name,200,true) && kinds.includes(f.kind) && text(f.notes,2000), "Each fixture needs a room and name.");
-        if(Object.hasOwn(f,"entity_id")) check(entity(f.entity_id), "Invalid entity ID.");
-        if(Object.hasOwn(f,"device_id")) check(text(f.device_id,64) && (!f.device_id || /^[a-zA-Z0-9_-]{1,64}$/.test(f.device_id)), "Invalid device ID.");
-        if(Object.hasOwn(f,"photo_id")) check(text(f.photo_id,64) && (!f.photo_id || /^[0-9a-f]{64}$/.test(f.photo_id)), "Invalid photo ID.");
-        if(Object.hasOwn(f,"area_id")) check(text(f.area_id,255) && (!f.area_id || areaPattern.test(f.area_id)), "Invalid area ID.");
-      }
+export const SCHEMA_VERSION = 3;
+export const MAX_BYTES = 4000000;
+const LEGACY_MAX_BYTES = 2000000;
+export const breakerSlots = b => Array.from({length:b.span},(_,i)=>b.slot+i*2);
+export const handleSets = (type,span) => type==="standard" ? [Array.from({length:span},(_,i)=>i)] : type==="tandem" ? [[0],[1]] : [[0],[1],[2],[3],[1,2],[0,3]];
+export const handlePosition = (b,i) => b.type==="standard" ? String(b.slot+2*i) : `${b.slot+2*Math.floor(i/2)}${i%2?"B":"A"}`;
+export const handleLabel = (b,handles) => handles.map(i=>handlePosition(b,i)).join("/");
+export function projectCircuit(b,c) {
+  return {...c,slot:b.type==="standard"?b.slot:b.slot+2*Math.floor(c.handles[0]/2),poles:c.handles.length,
+    tandem:b.type==="standard"?"":c.handles[0]%2?"B":"A",breakerId:b.id,physicalType:b.type,
+    positionLabel:handleLabel(b,c.handles),partNumber:b.part_number,breakerNotes:b.notes};
+}
+export const panelCircuits = p => p.breakers.flatMap(b=>b.circuits.map(c=>projectCircuit(b,c)));
+export const rawCircuits = p => p.breakers.flatMap(b=>b.circuits);
+export const freeHandles = b => handleSets(b.type,b.span).filter(hs=>hs.every(h=>!b.circuits.some(c=>c.handles.includes(h))));
+export const newBreaker = (slot,type="standard",span=type==="quad"?2:1) => ({id:uid(),slot,type,span,part_number:"",notes:"",circuits:[]});
+export const newCircuit = (b,handles) => projectCircuit(b,{id:uid(),handles,amps:15,name:"",notes:"",verified:"",fixtures:[]});
+export function removeCircuit(panel,id) {
+  const b=panel.breakers.find(b=>b.circuits.some(c=>c.id===id));
+  if(b) b.circuits=b.circuits.filter(c=>c.id!==id);
+}
+export function putCircuit(panel,draft) {
+  const previous=panel.breakers.find(b=>b.circuits.some(c=>c.id===draft.id));
+  const fixed=panel.breakers.find(b=>b.id===draft.breakerId);
+  let target, handles;
+  if(draft.fixedBreaker || draft.physicalType==="quad") {
+    if(!fixed) throw new Error("The physical breaker no longer exists.");
+    target=fixed; handles=draft.handles;
+  } else {
+    const type=draft.tandem?"tandem":"standard", span=draft.tandem?1:draft.poles;
+    handles=draft.tandem?[draft.tandem==="A"?0:1]:Array.from({length:span},(_,i)=>i);
+    if(previous && previous.slot===draft.slot && previous.type===type && previous.span===span) target=previous;
+    else if(type==="tandem") target=panel.breakers.find(b=>b.slot===draft.slot && b.type==="tandem");
+    if(!target) {
+      if(previous && previous.circuits.length===1) {
+        target=previous; target.slot=draft.slot; target.type=type; target.span=span;
+      } else {target=newBreaker(draft.slot,type,span); panel.breakers.push(target);}
     }
   }
-  check(new TextEncoder().encode(JSON.stringify(document)).length <= 2000000, "Directory exceeds 2 MB.");
+  if(previous && previous!==target) {
+    if(previous.circuits.length===1 && (previous.part_number || previous.notes))
+      throw new Error("Move this circuit using its physical breaker settings to preserve the hardware details.");
+    previous.circuits=previous.circuits.filter(c=>c.id!==draft.id);
+    if(!previous.circuits.length) panel.breakers=panel.breakers.filter(b=>b!==previous);
+  }
+  const {id,amps,name,notes,verified,fixtures}=draft, c={id,handles,amps,name,notes,verified,fixtures};
+  for(const key of ["power_entity_id","energy_entity_id"]) if(Object.hasOwn(draft,key)) c[key]=draft[key];
+  const i=target.circuits.findIndex(x=>x.id===id);
+  if(i<0) target.circuits.push(c); else target.circuits[i]=c;
+  return target;
+}
+// Convert two adjacent tandem records without guessing any tied circuit.
+export function promoteTandem(panel,id) {
+  const b=panel.breakers.find(b=>b.id===id);
+  if(!b || b.type!=="tandem" || b.slot+2>panel.spaces)throw new Error("A quad needs two adjacent spaces on the same side.");
+  const next=panel.breakers.find(x=>breakerSlots(x).includes(b.slot+2));
+  if(next && (next.type!=="tandem" || next.slot!==b.slot+2))throw new Error("The next same-side space is occupied by another breaker.");
+  if(next && b.part_number && next.part_number && b.part_number!==next.part_number)
+    throw new Error("Resolve the different hardware part numbers before combining these records.");
+  if(next){
+    b.part_number=b.part_number||next.part_number;
+    b.notes=[b.notes,next.notes].filter(Boolean).join("\n");
+    b.circuits.push(...next.circuits.map(c=>({...c,handles:c.handles.map(h=>h+2)})));
+    panel.breakers=panel.breakers.filter(x=>x!==next);
+  }
+  b.type="quad";b.span=2;return b;
+}
+// An explicit merge of two recorded halves into one tied circuit preserves
+// fixtures and notes; conflicting monitor IDs must be reconciled by the user.
+export function combineQuadCircuits(b,handles) {
+  if(b.type!=="quad" || ![[1,2],[0,3]].some(h=>h.join(",")===handles.join(",")))
+    throw new Error("Choose the inner or outer tied pair.");
+  const [a,z]=handles.map(h=>b.circuits.find(c=>c.handles.length===1&&c.handles[0]===h));
+  if(!a || !z)throw new Error("Both handles must have separate recorded circuits.");
+  if(a.amps!==z.amps)throw new Error("Confirm the same marked amperage on both handles before combining.");
+  const merged={...a,handles,verified:"",fixtures:[...a.fixtures,...z.fixtures],
+    notes:[a.notes,`Combined recording: ${z.name}`,z.notes].filter(Boolean).join("\n")};
+  for(const key of ["power_entity_id","energy_entity_id"]){
+    if(a[key]&&z[key]&&a[key]!==z[key])throw new Error("Resolve the different circuit monitor IDs before combining.");
+    if(!merged[key]&&z[key])merged[key]=z[key];
+  }
+  b.circuits=b.circuits.filter(c=>c!==a&&c!==z);b.circuits.push(merged);return merged;
+}
+export function validate(document, legacy=false) {
+  const check = (ok,text) => { if (!ok) throw new Error(text); };
+  const text = (s,n,required=false) => typeof s==="string" && Array.from(s).length<=n && (!required || s.trim());
+  const integer = (n,min,max) => Number.isInteger(n) && n>=min && n<=max;
+  const keys = (o,expected,optional=[]) => o && typeof o==="object" && !Array.isArray(o)
+    && expected.every(k=>Object.hasOwn(o,k)) && Object.keys(o).every(k=>expected.includes(k) || optional.includes(k));
+  const entity = id=>text(id,255) && (!id || /^[a-z_][a-z0-9_]*\.[a-z0-9_]+$/.test(id));
+  check(keys(document,["schema_version","revision","panels"]),"Invalid directory file.");
+  check((legacy?[1,2].includes(document.schema_version):document.schema_version===SCHEMA_VERSION)
+    && integer(document.revision,0,Number.MAX_SAFE_INTEGER),"Unsupported directory version.");
+  check(Array.isArray(document.panels) && document.panels.length<=50,"Use at most 50 panels.");
+  const ids=new Set();
+  const id=s=>{check(typeof s==="string" && /^[a-zA-Z0-9_-]{1,64}$/.test(s) && !ids.has(s),"Invalid or duplicate ID.");ids.add(s);};
+  const circuit=(c,placement)=>{
+    check(keys(c,["id","amps","name","notes","verified","fixtures",...placement],["power_entity_id","energy_entity_id"]),"Invalid circuit fields.");id(c.id);
+    for(const key of ["power_entity_id","energy_entity_id"]) if(Object.hasOwn(c,key)) check(entity(c[key]) && (!c[key] || c[key].startsWith("sensor.")),"Circuit monitors must be sensor entity IDs.");
+    check(integer(c.amps,1,1200) && text(c.name,200,true) && text(c.notes,5000),"Enter a circuit name and valid rating.");
+    check(text(c.verified,10) && (!c.verified || (/^\d{4}-\d{2}-\d{2}$/.test(c.verified) && !Number.isNaN(Date.parse(c.verified)) && new Date(c.verified).toISOString().slice(0,10)===c.verified && !c.verified.startsWith("0000"))),"Enter a valid verification date.");
+    check(Array.isArray(c.fixtures) && c.fixtures.length<=300,"Too many fixtures.");
+    for(const f of c.fixtures) {
+      check(keys(f,["id","room","name","kind","notes"],["device_id","entity_id","photo_id",...(document.schema_version>1?["area_id"]:[])]),"Invalid fixture fields.");id(f.id);
+      check(text(f.room,200,true) && text(f.name,200,true) && kinds.includes(f.kind) && text(f.notes,2000),"Each fixture needs a room and name.");
+      if(Object.hasOwn(f,"entity_id")) check(entity(f.entity_id),"Invalid entity ID.");
+      if(Object.hasOwn(f,"device_id")) check(text(f.device_id,64) && (!f.device_id || /^[a-zA-Z0-9_-]{1,64}$/.test(f.device_id)),"Invalid device ID.");
+      if(Object.hasOwn(f,"photo_id")) check(text(f.photo_id,64) && (!f.photo_id || /^[0-9a-f]{64}$/.test(f.photo_id)),"Invalid photo ID.");
+      if(Object.hasOwn(f,"area_id")) check(text(f.area_id,255) && (!f.area_id || areaPattern.test(f.area_id)),"Invalid area ID.");
+    }
+  };
+  for(const p of document.panels) {
+    check(keys(p,["id","name","location","spaces","main_amps",legacy?"circuits":"breakers"]),"Invalid panel fields.");id(p.id);
+    check(text(p.name,200,true) && text(p.location,200),"Enter a panel name and valid location.");
+    check(integer(p.spaces,2,120) && p.spaces%2===0 && integer(p.main_amps,0,2000),"Panel spaces must be an even number from 2 to 120; check main rating.");
+    const occupied=new Set();
+    if(legacy) {
+      check(Array.isArray(p.circuits) && p.circuits.length<=240,"Too many circuits.");
+      for(const c of p.circuits) {
+        circuit(c,["slot","poles","tandem"]);
+        check(integer(c.slot,1,p.spaces) && integer(c.poles,1,3),"Check starting space and poles.");
+        check(["","A","B"].includes(c.tandem) && (!c.tandem || c.poles===1),"Tandem halves must be single pole.");
+        for(let i=0;i<c.poles;i++) {
+          const slot=c.slot+i*2;check(slot<=p.spaces,"Breaker extends past the panel.");
+          for(const lane of c.tandem?[c.tandem]:["A","B"]) {
+            const key=slot+lane;check(!occupied.has(key),`Overlapping breakers at space ${key}.`);occupied.add(key);
+          }
+        }
+      }
+      continue;
+    }
+    check(Array.isArray(p.breakers) && p.breakers.length<=120,"Too many physical breakers.");
+    let count=0;
+    for(const b of p.breakers) {
+      check(keys(b,["id","slot","type","span","part_number","notes","circuits"]),"Invalid physical breaker fields.");id(b.id);
+      check(integer(b.slot,1,p.spaces) && integer(b.span,1,3),"Check starting space and breaker size.");
+      check(["standard","tandem","quad"].includes(b.type) && (b.type==="standard" || b.span===(b.type==="tandem"?1:2)),"Tandems occupy one space and quads occupy two same-side spaces.");
+      check(text(b.part_number,200) && text(b.notes,5000),"Invalid breaker details.");
+      for(const slot of breakerSlots(b)) {check(slot<=p.spaces,"Breaker extends past the panel.");check(!occupied.has(slot),`Overlapping breakers at space ${slot}.`);occupied.add(slot);}
+      check(Array.isArray(b.circuits) && b.circuits.length<=(b.type==="standard"?1:b.type==="tandem"?2:4),"Too many circuits for this breaker.");
+      count+=b.circuits.length;
+      const used=new Set(), allowed=handleSets(b.type,b.span).map(h=>h.join(","));
+      for(const c of b.circuits) {
+        circuit(c,["handles"]);
+        check(Array.isArray(c.handles) && c.handles.every(Number.isInteger) && allowed.includes(c.handles.join(",")),"Invalid handle assignment.");
+        check(c.handles.every(h=>!used.has(h)),"Overlapping breaker handles.");c.handles.forEach(h=>used.add(h));
+      }
+    }
+    check(count<=240,"Too many circuits.");
+  }
+  check(new TextEncoder().encode(JSON.stringify(document)).length<=(legacy?LEGACY_MAX_BYTES:MAX_BYTES),`Directory exceeds ${legacy?2:4} MB.`);
   return document;
 }
 
-// Areas are {area_id: name}. A room links to an area only when exactly one area name matches.
+// Keep an existing ID when stale room text or the current name is unchanged.
+// Unlinked existing text is not silently re-associated on an unrelated edit.
 export function areaFor(room, areas={}, previous={}) {
-  const named = id => typeof areas[id]==="string" && areas[id].trim() && same(areas[id],room), kept = previous.area_id;
-  // An existing link stays while the room still shows its area, or its last known name if the area is unavailable.
-  if(kept && (Object.hasOwn(areas,kept) ? named(kept) : same(previous.room,room))) return kept;
+  const named=id=>typeof areas[id]==="string" && areas[id].trim() && same(areas[id],room), kept=previous.area_id;
+  if(kept && ((typeof previous.room==="string" && same(previous.room,room)) || named(kept))) return kept;
+  if(previous.persisted && !kept && same(previous.room,room)) return "";
   const ids=Object.keys(areas).filter(id=>areaPattern.test(id) && named(id));
-  return ids.length===1 ? ids[0] : "";
+  return ids.length===1?ids[0]:"";
 }
-// Version 1 rooms were text only. Area IDs are added here, never in place.
-export function migrate(document, areas={}) {
-  if(document?.schema_version !== 1) return document;
-  const plain=validate({...structuredClone(document),schema_version:2}), linked=structuredClone(plain);
-  for(const f of allFixtures(linked)) {
-    if(Object.hasOwn(f,"area_id")) throw new Error("Invalid fixture fields.");
-    const area=areaFor(f.room,areas); if(area) f.area_id=area;
+export function migrate(document,areas={}) {
+  if(document?.schema_version===SCHEMA_VERSION) return document;
+  const old=structuredClone(validate(document,true)), version=old.schema_version;
+  const ids=new Set(old.panels.flatMap(p=>[p.id,...p.circuits.flatMap(c=>[c.id,...c.fixtures.map(f=>f.id)])]));
+  let next=0;
+  const newId=()=>{let id;do{id=`physical-${++next}`;}while(ids.has(id));ids.add(id);return id;};
+  for(const p of old.panels) {
+    const breakers=[], tandems=new Map();
+    for(const {slot,poles,tandem,...c} of p.circuits) {
+      let b=tandem?tandems.get(slot):undefined;
+      if(!b){
+        b={id:newId(),slot,span:tandem?1:poles,type:tandem?"tandem":"standard",part_number:"",notes:"",circuits:[]};
+        breakers.push(b);if(tandem)tandems.set(slot,b);
+      }
+      b.circuits.push({...c,handles:tandem?[tandem==="A"?0:1]:Array.from({length:poles},(_,i)=>i)});
+    }
+    delete p.circuits;p.breakers=breakers;
   }
-  try { return validate(linked); } catch { return plain; } // Links would exceed the size limit; rooms stay text.
+  old.schema_version=SCHEMA_VERSION;
+  const plain=validate(old);
+  if(version===2)return plain;
+  const linked=structuredClone(plain);
+  for(const f of allFixtures(linked)){const area=areaFor(f.room,areas);if(area)f.area_id=area;}
+  try{return validate(linked);}catch{return plain;}
 }
-// Linked rooms show the area's current name; the stored name is a fallback outside Home Assistant.
-export function areaRooms(document, areas={}) {
-  for(const f of allFixtures(document)) if(f.area_id && typeof areas[f.area_id]==="string" && areas[f.area_id].trim()) f.room=areas[f.area_id].trim().slice(0,200);
+// Display the current area name, retaining the last known name if unavailable.
+export function areaRooms(document,areas={}) {
+  const encoder=new TextEncoder();
+  let size=encoder.encode(JSON.stringify(document)).length;
+  for(const f of allFixtures(document)) if(f.area_id && typeof areas[f.area_id]==="string" && areas[f.area_id].trim()) {
+    const name=Array.from(areas[f.area_id].trim()).slice(0,200).join("");
+    const delta=encoder.encode(JSON.stringify(name)).length-encoder.encode(JSON.stringify(f.room)).length;
+    if(size+delta<=MAX_BYTES){f.room=name;size+=delta;}
+  }
   return document;
 }
 
@@ -156,13 +284,14 @@ export function printHTML(panel, options={}) {
   const h = escapeHTML;
   const description = c => `<strong>${h(c.name)}</strong> · ${c.amps}A${details && c.fixtures.length ? `<ul>${c.fixtures.map(f=>`<li>${h(f.room)}: ${h(f.name)}${f.notes ? ` — ${h(f.notes)}` : ""}</li>`).join("")}</ul>` : ""}${details && c.notes ? `<p>${h(c.notes)}</p>` : ""}${details ? `<small>${c.verified ? `Verified ${h(c.verified)}` : "Not verified"}</small>` : ""}`;
   const cell = slot => {
-    const cs = panel.circuits.filter(c => c.slot === slot).sort((a,b)=>a.tandem.localeCompare(b.tandem));
-    if (!cs.length) {
-      const parent = panel.circuits.find(c => c.slot < slot && Array.from({length:c.poles-1},(_,i)=>c.slot+(i+1)*2).includes(slot));
-      return `<td>${slot}</td><td>${parent ? `Part of ${h(label(parent))}` : "Unassigned"}</td>`;
-    }
-    if(cs.length > 1) return `<td colspan="2" class="tandem-cell"><table class="tandem"><tbody>${cs.map(c=>`<tr><td>${h(label(c))}</td><td>${description(c)}</td></tr>`).join("")}</tbody></table></td>`;
-    return `<td>${h(label(cs[0]))}</td><td>${description(cs[0])}</td>`;
+    const b=panel.breakers.find(b=>breakerSlots(b).includes(slot));
+    if(!b)return `<td>${slot}</td><td>Unassigned</td>`;
+    const cs=b.circuits.filter(c=>c.handles.some(h=>b.slot+2*(b.type==="standard"?h:Math.floor(h/2))===slot))
+      .map(c=>projectCircuit(b,c)).sort((a,z)=>a.handles[0]-z.handles[0]);
+    if(!cs.length)return `<td>${slot}</td><td>Unlabeled ${h(b.type)} breaker</td>`;
+    const content=c=>c.slot===slot?description(c):`Part of ${h(label(c))}`;
+    if(cs.length>1)return `<td colspan="2" class="tandem-cell"><table class="tandem"><tbody>${cs.map(c=>`<tr><td>${h(label(c))}</td><td>${content(c)}</td></tr>`).join("")}</tbody></table></td>`;
+    return `<td>${cs[0].slot===slot?h(label(cs[0])):slot}</td><td>${content(cs[0])}</td>`;
   };
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${h(panel.name)} — BreakerBoard</title>
   <style>body{font-family:Arial,sans-serif;margin:0.3in;color:#111}main{width:${width}in;max-width:100%;${cutline ? "outline:1px dashed #888;outline-offset:5px;" : ""}}h1{font-size:1.6em;margin:0 0 6px}p{margin:4px 0}table{border-collapse:collapse;width:100%;font-size:${font}pt;margin-top:16px;table-layout:fixed}td,th{border:1px solid #555;padding:7px;vertical-align:top;overflow-wrap:anywhere}th:nth-child(1),th:nth-child(3){width:8%}tr{break-inside:avoid}.tandem-cell{padding:0}.tandem{margin:0}.tandem td{border:0}.tandem td:first-child{width:16%}.tandem tr+tr td{border-top:1px solid #aaa}ul{padding-left:15px;margin:4px 0}small,footer{font-size:8pt}footer{margin-top:12px}button{padding:12px;margin-bottom:20px}@media print{button{display:none}body{margin:0}main{max-width:none}@page{size:${{letter:"Letter",a4:"A4",legal:"Legal"}[paper]} ${orientation};margin:0.3in}}</style>

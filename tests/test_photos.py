@@ -95,7 +95,7 @@ class PhotoTests(unittest.TestCase):
     def test_missing_references_fail_before_directory_save(self):
         with tempfile.TemporaryDirectory() as root:
             store = PhotoStore(root)
-            document = {"panels": [{"circuits": [{"fixtures": [{"photo_id": "a" * 64}]}]}]}
+            document = {"panels": [{"breakers": [{"circuits": [{"fixtures": [{"photo_id": "a" * 64}]}]}]}]}
             with self.assertRaisesRegex(InvalidDirectory, "missing"):
                 store.require_references(document)
 
