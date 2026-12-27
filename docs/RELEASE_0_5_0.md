@@ -31,10 +31,15 @@ maintainer decision after the installation gates below.
    Home Assistant backup before upgrading. New schema 3 data is not readable by
    v0.4.x; downgrade using the pre-upgrade backup, not a v3 export.
 
-## Stable gate (not yet approved)
+## Stable gate
 
-- [ ] Install the beta through HACS using the prerelease option, on a disposable
-  HA instance first, then on a backed-up real household installation.
+- [ ] Run the release ZIP upgrade rehearsal on disposable Home Assistant
+  2025.4.4 and 2026.12.0 configurations. The real v0.4.3 and v0.5.0-beta.1
+  packages and candidate ZIP are installed in independent processes; the lab
+  tests the real stored directory, upgrade, restart and rollback.
+- [ ] Confirm real-installation HACS update behavior when a household can test;
+  explicitly disclose if the release gate uses isolated HA rather than live
+  household data.
 - [ ] Verify automatic v1/v2 migration, rollback copy, restart, and export/restore.
 - [ ] Compare panel/circuit/fixture counts, IDs and labels with the prior backup.
 - [ ] Check persistent area renames, missing HA areas, numbered and duplicated fixtures,
