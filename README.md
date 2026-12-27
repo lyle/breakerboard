@@ -73,7 +73,7 @@ The install ZIP uses that same `custom_components/breakerboard/` layout; extract
 Register this JavaScript module under dashboard resources:
 
 ```text
-/breakerboard_static/breakerboard.js?v=0.4.3
+/breakerboard_static/breakerboard.js?v=0.5.0-beta.1
 ```
 
 Then add a manual card:
@@ -255,13 +255,22 @@ python3 tests/browser_smoke.py
 
 ### Releasing
 
-Releases are automatic. When a change to `custom_components/` reaches `main` and
+Stable patch releases are automatic outside an active beta series. When a change to `custom_components/` reaches `main` and
 the Checks workflow passes, **Auto release** bumps the patch version in every
 file, adds a CHANGELOG entry from the commit messages, tags `vX.Y.Z` and
 publishes a GitHub release with the install ZIP. The Marketplace (or HACS) then offers the update.
 Changes only to docs, tests or CI do not release. Put `[skip release]` in a
 commit message to hold that change back; it ships with the next release. For a minor or major version, open
 **Actions → Auto release → Run workflow** and choose the bump.
+
+For an opt-in beta, prepare an explicit prerelease version (e.g.
+`python scripts/bump_version.py 0.5.0-beta.1`) on a feature branch and merge
+with `[publish beta] [skip release]` in the merge commit. After Checks pass on
+that exact version, the workflow publishes a GitHub prerelease with its ZIP
+without replacing the latest stable release. During a beta series automatic
+and manual ordinary bumps are held. Stable promotion requires a separate
+tested version-preparation commit and explicit maintainer approval; see
+[the v0.5.0 release checklist](docs/RELEASE_0_5_0.md).
 
 See [LAB.md](docs/LAB.md), [ROADMAP.md](docs/ROADMAP.md), [CONTRIBUTING.md](CONTRIBUTING.md), [privacy and storage](docs/PRIVACY.md) and [security reporting](SECURITY.md). Please use generic examples in issues and screenshots.
 
@@ -272,4 +281,4 @@ Special thanks to [Lyle Troxell (@lyle)](https://github.com/lyle) for the
 [persistent room/area ID implementation (PR #10)](https://github.com/rynecoop/breakerboard/pull/10),
 the accompanying migration and cache work, and the
 [physical breaker architecture proposal (issue #11)](https://github.com/rynecoop/breakerboard/issues/11).
-His original PR commits are retained in the feature branch history.
+His original PR commits are retained in project history.

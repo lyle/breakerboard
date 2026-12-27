@@ -2,7 +2,9 @@ name: Auto release
 # After Checks pass on main, publish a new patch release if the integration
 # itself (custom_components/) changed since the last release. Doc, test and CI
 # changes do not release. Add [skip release] to a commit message to hold one
-# back. Run manually from the Actions tab to choose a minor or major bump.
+# back. A prepared beta or stable promotion requires an explicit marker on
+# the exact main commit that passed Checks; normal auto-release is held during beta.
+# Run manually from the Actions tab to choose a minor or major stable bump.
 on:
   workflow_run:
     workflows: [Checks]
@@ -41,29 +43,37 @@ jobs:
           TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
           EVENT: ${{ github.event_name }}
         run: |
-          release=true
+          tested=true
           if [ "$EVENT" = "workflow_run" ] && [ "$(git rev-parse HEAD)" != "$TESTED_SHA" ]; then
-            echo "main has moved past the tested commit; the newer commit's run will decide."
-            release=false
+            tested=false
           fi
           last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
           range="${last:+$last..}HEAD"
-          # With no release yet, compare against the empty tree.
           base="${last:-$(git hash-object -t tree /dev/null)}"
-          if [ "$release" = true ] && [ "$EVENT" != "workflow_dispatch" ]; then
-            if [ -z "$(git diff --name-only "$base" HEAD -- custom_components)" ]; then
-              echo "No integration changes since ${last:-the first commit}."
-              release=false
-            elif git log -1 --format=%B HEAD | grep -qi '\[skip release\]'; then
-              # Only the newest commit counts, so a held change ships with the next one.
-              echo "The latest commit asked to skip this release."
-              release=false
-            fi
+          changed=false
+          if [ -n "$(git diff --name-only "$base" HEAD -- custom_components)" ]; then
+            changed=true
           fi
-          git log --no-merges --format='- %s' $range -- . ':!CHANGELOG.md' | grep -v '^- Release v' > notes.md || true
-          echo "release=$release" >> "$GITHUB_OUTPUT"
+          current=$(python -c "import json;print(json.load(open('custom_components/breakerboard/manifest.json'))['version'])")
+          mode=$(python scripts/release_plan.py --current "$current" --last "$last" --event "$EVENT" --tested "$tested" --changed "$changed" --message "$(git log -1 --format=%B HEAD)")
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          if [ "$mode" = "beta" ] || [ "$mode" = "stable" ]; then
+            python - "$current" <<'PYNOTES'
+          import re, sys
+          from pathlib import Path
+          version = sys.argv[1]
+          changelog = Path("CHANGELOG.md").read_text()
+          match = re.search(r"(?m)^## " + re.escape(version) + r"\s*\n(.*?)(?=^## |\Z)", changelog, re.S | re.M)
+          if not match:
+              raise SystemExit("Prepared release must have a matching changelog section")
+          Path("notes.md").write_text(match[1].strip() + "\n")
+          PYNOTES
+          elif [ "$mode" = "bump" ]; then
+            git log --no-merges --format='- %s' $range -- . ':!CHANGELOG.md' | grep -v '^- Release v' > notes.md || true
+          fi
       - name: Bump version, commit and tag
-        if: steps.decide.outputs.release == 'true'
+        if: steps.decide.outputs.mode == 'bump'
         id: bump
         env:
           BUMP: ${{ inputs.bump || 'patch' }}
@@ -76,10 +86,24 @@ jobs:
           git tag "v$version"
           git push origin HEAD:main "v$version"
       - name: Publish GitHub release with install ZIP
-        if: steps.decide.outputs.release == 'true'
+        if: steps.decide.outputs.mode != 'hold'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.bump.outputs.version }}
+          VERSION: ${{ steps.bump.outputs.version || steps.decide.outputs.current }}
+          MODE: ${{ steps.decide.outputs.mode }}
         run: |
           python scripts/package_release.py
-          gh release create "v$VERSION" dist/*.zip --title "v$VERSION" --notes-file notes.md --verify-tag
+          if [ "$MODE" = beta ] || [ "$MODE" = stable ]; then
+            # PREPARED version: the release package comes from the tested commit.
+            if git rev-list -n 1 "v$VERSION" >/dev/null 2>&1; then
+              test "$(git rev-list -n 1 "v$VERSION")" = "$(git rev-parse HEAD)"
+            else
+              git tag "v$VERSION"
+              git push origin "v$VERSION"
+            fi
+          fi
+          flags=()
+          if [ "$MODE" = beta ]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "v$VERSION" "dist/breakerboard-$VERSION.zip" --title "v$VERSION" --notes-file notes.md --verify-tag "${flags[@]}"
