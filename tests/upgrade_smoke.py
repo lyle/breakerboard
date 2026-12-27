@@ -116,11 +116,8 @@ def assert_upgrade(old, new, links):
                 assert new_f.get("area_id") == links.get(old_f["room"])
 
 
-async def phase(config, records, stage):
+async def phase(config, records, stage, port):
     logging.basicConfig(level=logging.WARNING)
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
     hass = HomeAssistant(str(config))
     loader.async_setup(hass)
     try:
@@ -169,7 +166,16 @@ async def phase(config, records, stage):
             async def connect(user):
                 refresh = await hass.auth.async_create_refresh_token(user, client_id="http://localhost/upgrade-lab")
                 token = hass.auth.async_create_access_token(refresh)
-                ws = await session.ws_connect(f"http://127.0.0.1:{port}/api/websocket")
+                # A fresh boot may start the saved HTTP configuration shortly after
+                # integration setup. Reuse the original port and await readiness.
+                for attempt in range(20):
+                    try:
+                        ws = await session.ws_connect(f"http://127.0.0.1:{port}/api/websocket")
+                        break
+                    except aiohttp.ClientConnectorError:
+                        if attempt == 19:
+                            raise
+                        await asyncio.sleep(0.5)
                 assert (await ws.receive_json(timeout=20))["type"] == "auth_required"
                 await ws.send_json({"type": "auth", "access_token": token})
                 assert (await ws.receive_json(timeout=20))["type"] == "auth_ok"
@@ -259,11 +265,16 @@ def rehearse(old_zip, beta_zip, candidate_zip):
         config = work / "ha"
         config.mkdir()
         records = work / "evidence.json"
+        # Home Assistant may restore its HTTP configuration from disk on restart.
+        # Keep the same port throughout every phase; processes run sequentially.
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
 
         def run(stage, archive=None, target=config):
             if archive:
                 print(f"Installing {install(archive, target)} into lab {target.name}", flush=True)
-            subprocess.run([sys.executable, __file__, "--phase", str(target), str(records), stage],
+            subprocess.run([sys.executable, __file__, "--phase", str(target), str(records), stage, str(port)],
                            check=True, timeout=150)
 
         run("seed", old_zip)
@@ -289,6 +300,6 @@ def rehearse(old_zip, beta_zip, candidate_zip):
 
 if __name__ == "__main__":
     if sys.argv[1] == "--phase":
-        asyncio.run(phase(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]))
+        asyncio.run(phase(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4], int(sys.argv[5])))
     else:
         rehearse(*(Path(arg).resolve() for arg in sys.argv[1:]))
