@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {legacySample,sample} from "../demo/sample.js";
-import {allFixtures,areaFor,areaRooms,copyFixture,freeHandles,handleLabel,label,migrate,newBreaker,newCircuit,panelCircuits,printHTML,putCircuit,rawCircuits,validate,promoteTandem,combineQuadCircuits} from "../custom_components/breakerboard/frontend/core.js";
+import {allFixtures,areaFor,areaRooms,copyFixture,freeHandles,handleLabel,label,migrate,newBreaker,newCircuit,panelCircuits,printHTML,putCircuit,rawCircuits,validate,promoteTandem,quadStarts,splitQuad,combineQuadCircuits} from "../custom_components/breakerboard/frontend/core.js";
 import {makeBackup,parseBackup} from "../custom_components/breakerboard/frontend/media.js";
 
 const doc=()=>structuredClone(sample);
@@ -107,4 +107,35 @@ test("combining halves rejects inconsistent amperage or monitor readings",()=>{
   const b=quad();const inner=b.circuits[1];b.circuits.splice(1,1,{...inner,handles:[1],power_entity_id:"sensor.one"},{...inner,id:"q2-second",handles:[2],power_entity_id:"sensor.two",fixtures:[]});
   const before=structuredClone(b);assert.throws(()=>combineQuadCircuits(b,[1,2]),/monitor/);assert.deepEqual(b,before);
   b.circuits[2].amps=40;assert.throws(()=>combineQuadCircuits(b,[1,2]),/amperage/);
+});
+const tandem=(slot,...halves)=>({...newBreaker(slot,"tandem"),id:`t-${slot}`,circuits:halves.map(h=>({id:`c-${slot}${"AB"[h]}`,handles:[h],name:`${slot}${"AB"[h]}`,amps:20,notes:"",verified:"2026-12-26",fixtures:[]}))});
+const positions=p=>Object.fromEntries(panelCircuits(p).filter(c=>/^c-\d+[AB]$/.test(c.id)).map(c=>[c.name,label(c)]));
+test("a quad can start from either tandem of the pair",()=>{
+  const start=()=>{const d=doc(),p=d.panels[0];p.breakers.push(tandem(20,0,1),tandem(22,0,1),tandem(24,0,1));return {d,p};};
+  const {d,p}=start(), lower=p.breakers.find(b=>b.slot===22);
+  assert.deepEqual(quadStarts(p,lower),[20,22]);
+  const b=promoteTandem(p,lower.id,20);validate(d);
+  assert.equal(b.id,"t-20");assert.equal(b.slot,20);assert.equal(b.type,"quad");
+  assert.ok(!p.breakers.some(x=>x.id==="t-22") && p.breakers.some(x=>x.id==="t-24"));
+  assert.deepEqual(positions(p),{"20A":"20A","20B":"20B","22A":"22A","22B":"22B","24A":"24A","24B":"24B"});
+  const other=start();promoteTandem(other.p,"t-22");validate(other.d);
+  assert.equal(other.p.breakers.find(b=>b.id==="t-22").type,"quad");
+});
+test("a quad can grow into the empty space above; other breakers block it",()=>{
+  const d=doc(),p=d.panels[0];p.breakers.push(tandem(22,0,1));
+  const b=promoteTandem(p,"t-22",20);validate(d);
+  assert.equal(b.slot,20);assert.deepEqual(positions(p),{"22A":"22A","22B":"22B"});
+  const e=doc(),q=e.panels[0];q.breakers.push(tandem(20,0),newBreaker(22));
+  assert.deepEqual(quadStarts(q,q.breakers.find(b=>b.id==="t-20")),[]);
+  assert.throws(()=>promoteTandem(q,"t-20"),/occupied/);assert.throws(()=>promoteTandem(q,"t-20",10),/adjacent/);
+});
+test("an untied quad splits into two tandems and back without losing anything",()=>{
+  const d=doc(),p=d.panels[0];p.breakers.push(tandem(20,0,1),tandem(22,1));
+  const before=positions(p), b=promoteTandem(p,"t-20");b.part_number="Q-1";
+  splitQuad(p,b.id);validate(d);
+  assert.deepEqual(positions(p),before);assert.equal(b.part_number,"Q-1");
+  assert.deepEqual(p.breakers.filter(x=>[20,22].includes(x.slot)).map(x=>[x.slot,x.type,x.span]),[[20,"tandem",1],[22,"tandem",1]]);
+  promoteTandem(p,b.id);validate(d);assert.deepEqual(positions(p),before);
+  const tied=quad();p.breakers=p.breakers.filter(x=>x.slot<20);p.breakers.push(tied);const copy=structuredClone(p);
+  assert.throws(()=>splitQuad(p,tied.id),/Oven uses tied handles 20B\/22A/);assert.deepEqual(p,copy);
 });

@@ -1,5 +1,5 @@
 import {escapeHTML as h, uid, label, rooms, matches, validate, kinds, printHTML,
-  roomNames, numberedFixtures, copyFixture, needsVerification, localDate, printPresets, printOptions, areaFor, areaRooms, panelCircuits, breakerSlots, handleSets, handlePosition, handleLabel, projectCircuit, newBreaker, newCircuit, freeHandles, putCircuit, removeCircuit, promoteTandem, combineQuadCircuits} from "./core.js?v=0.5.0";
+  roomNames, numberedFixtures, copyFixture, needsVerification, localDate, printPresets, printOptions, areaFor, areaRooms, panelCircuits, breakerSlots, handleSets, handlePosition, handleLabel, projectCircuit, newBreaker, newCircuit, freeHandles, putCircuit, removeCircuit, promoteTandem, quadStarts, splitQuad, combineQuadCircuits} from "./core.js?v=0.5.0";
 import {photoIds,makeBackup,parseBackup,preparePhoto,monitorCompatible,monitorReading,MAX_BACKUP_BYTES} from "./media.js?v=0.5.0";
 
 const styleURL = new URL("./style.css?v=0.5.0", import.meta.url).href;
@@ -191,8 +191,8 @@ class BreakerBoard extends HTMLElement {
       ${field("part_number","Part number",v.part_number,"text",'maxlength="200" placeholder="Manufacturer part number"')}
       <label>Hardware notes<textarea name="hardware_notes" maxlength="5000" rows="3">${h(v.notes)}</textarea></label>
       ${exists?list:""}
-      ${exists&&v.type==="tandem"&&v.slot+2<=this.selectedPanel.spaces?button("Convert to quad","promote-tandem",'class="text-button"'):""}
-      ${exists&&v.type==="quad"?[[1,2],[0,3]].filter(hs=>hs.every(h=>v.circuits.some(c=>c.handles.length===1&&c.handles[0]===h))).map(hs=>button(`Combine ${handleLabel(v,hs)} as one circuit`,"combine-quad",`data-handles="${hs.join(",")}"`)).join(""):""}
+      ${exists?quadStarts(this.selectedPanel,v).map(n=>button(`Convert to quad in ${n}/${n+2}`,"promote-tandem",`class="text-button" data-start="${n}"`)).join(""):""}
+      ${exists&&v.type==="quad"?[[1,2],[0,3]].filter(hs=>hs.every(h=>v.circuits.some(c=>c.handles.length===1&&c.handles[0]===h))).map(hs=>button(`Combine ${handleLabel(v,hs)} as one circuit`,"combine-quad",`data-handles="${hs.join(",")}"`)).join("")+button("Split into two tandems","split-quad",'class="text-button"'):""}
       ${exists&&available.length?`<label>Available handles<select name="new_handles" aria-label="Available handles">${available.map(hs=>option(hs.join(","),handleLabel(v,hs),available[0].join(","))).join("")}</select></label>${button("Add circuit","add-hardware-circuit")}`:""}
       <p class="form-error" role="alert"></p><div class="dialog-actions">${exists?button("Delete physical breaker","delete-hardware",'class="danger"'):""}<button type="submit" class="primary">Save physical breaker</button></div></form>`,"hardware");
   }
@@ -366,11 +366,16 @@ class BreakerBoard extends HTMLElement {
         this.doc=validate(candidate);this.dirty=true;this.closeDialog();await this.save();
         if(!this.dirty){const c=newCircuit(this.selectedPanel.breakers.find(x=>x.id===b.id),hs);c.fixedBreaker=true;this.circuitDialog(c);}
       }
-      else if((action==="promote-tandem"||action==="combine-quad")&&this.editable) {
-        if(!confirm(action==="promote-tandem"?"Convert this tandem and any adjacent tandem into one quad record? Existing circuit IDs and mappings are kept.":"Combine the two recorded halves as one tied circuit? Fixtures and notes are kept, and verification is cleared."))return;
-        const b=this.readHardwareForm(), candidate=clone(this.doc), p=candidate.panels.find(x=>x.id===this.panelId);
+      else if(["promote-tandem","combine-quad","split-quad"].includes(action)&&this.editable) {
+        const start=Number(target.dataset.start);
+        if(!confirm(action==="promote-tandem"?`Convert spaces ${start} and ${start+2} into one quad record? Existing circuit IDs and mappings are kept.`:action==="split-quad"?"Split this quad into two tandem records? Circuits keep their positions and mappings.":"Combine the two recorded halves as one tied circuit? Fixtures and notes are kept, and verification is cleared."))return;
+        const saved=this.selectedPanel.breakers.find(x=>x.id===this.editor.value.id).slot;
+        let b=this.readHardwareForm();
+        const candidate=clone(this.doc), p=candidate.panels.find(x=>x.id===this.panelId);
+        if(action!=="combine-quad" && b.slot!==saved)throw new Error("Save the new starting space first.");
         p.breakers[p.breakers.findIndex(x=>x.id===b.id)]=b;
-        if(action==="promote-tandem")promoteTandem(p,b.id);
+        if(action==="promote-tandem")b=promoteTandem(p,b.id,start);
+        else if(action==="split-quad")splitQuad(p,b.id);
         else combineQuadCircuits(b,target.dataset.handles.split(",").map(Number));
         this.doc=validate(candidate);this.dirty=true;this.closeDialog();await this.save();
         if(!this.dirty)this.hardwareDialog(this.selectedPanel.breakers.find(x=>x.id===b.id));
