@@ -7,7 +7,7 @@ const registry=new Map();
 globalThis.customElements={get:key=>registry.get(key),define:(key,c)=>registry.set(key,c)};
 globalThis.window={customCards:[]};
 globalThis.HTMLElement=class{
-  attachShadow(){this.shadowRoot={addEventListener(){},querySelectorAll(){return[];},querySelector(){return null;}};}
+  attachShadow(){this.shadowRoot={addEventListener(){},querySelectorAll(){return[];},querySelector(s){return s==="dialog"?{scrollTop:0,close(){},querySelector(){return null;}}:null;}};}
 };
 await import("../custom_components/breakerboard/frontend/breakerboard.js");
 function app(){
@@ -27,7 +27,7 @@ test("panel markup renders one breaker with four handles and three circuit butto
   assert.equal((html.match(/class="breaker circuit-button/g)||[]).length,3);
   assert.equal((html.match(/class="physical-body"/g)||[]).length,1);
   assert.match(html,/Circuit 20B\/22A: oven/);assert.equal(a.slot(22),"");
-  a.hardwareDialog(b);assert.match(a.markup,/QC-50/);assert.match(a.markup,/20B\/22A · oven/);
+  a.breakerDialog(b);assert.match(a.markup,/QC-50/);assert.match(a.markup,/aria-label="Circuit name for 20B\/22A" value="oven"/);assert.match(a.markup,/aria-label="Amps for 20B\/22A" value="50"/);
   a.circuitDialog(panelCircuits(a.selectedPanel).find(c=>c.id==="oven"));
   assert.match(a.markup,/Assigned handles/);assert.match(a.markup,/value="1,2"/);
 });

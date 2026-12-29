@@ -5,8 +5,9 @@
 - One meaning for each word: a **breaker** is the device you can pull out, and a **circuit** is what one handle, or a tied set of handles, controls. "Physical breaker" and "hardware" are now "breaker", and "Save breaker" on the circuit form is now "Save circuit". Saved data and backups did not change.
 - A short guide with pictures explains breakers and circuits the first time you open BreakerBoard in a browser. To read it again, choose **More options → Breakers and circuits**.
 - Breakers are drawn to scale: every space has the same height, tandem and quad handles are half of one, and a bar joins tied handles.
-- Convert to quad now names the two spaces it will use, so the lower tandem of a pair can join the one above it. Before, it always joined the space below.
-- Split an untied quad back into two tandems without deleting its circuits.
+- Edit a breaker on its drawing: pick its type from pictures, type each circuit's name and amps where they are in the panel, and tie handles. Any type can become any other, and the form lists what else will change. This replaces "Convert to quad" and "Combine", and fixes a quad joining the wrong space when you started from the lower tandem.
+- One way to save: every form has Cancel and Save, and leaving one with changes asks first. Deleting a circuit or panel now saves at once instead of waiting for "Save changes". Undo appears after each save.
+- The circuit form no longer moves a circuit or changes its breaker's type. Choose **Edit breaker** there instead.
 - The button that turns off the realistic look is readable on dark themes.
 
 ## 0.5.0
