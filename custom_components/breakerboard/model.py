@@ -174,7 +174,7 @@ def validate_document(document):
     ids = set()
     for panel in document["panels"]:
         _panel(panel, ids, "breakers")
-        _check(len(panel["breakers"]) <= 120, "Too many physical breakers")
+        _check(len(panel["breakers"]) <= 120, "Too many breakers")
         occupied = set()
         circuit_count = 0
         for breaker in panel["breakers"]:
@@ -183,7 +183,7 @@ def validate_document(document):
             _int(breaker["slot"], "Starting space", 1, panel["spaces"])
             _int(breaker["span"], "Breaker spaces", 1, 3)
             kind = breaker["type"]
-            _check(kind in ("standard", "tandem", "quad"), "Unknown physical breaker type")
+            _check(kind in ("standard", "tandem", "quad"), "Unknown breaker type")
             _check(kind == "standard" or breaker["span"] == (1 if kind == "tandem" else 2),
                    "Tandems occupy one space and quads occupy two same-side spaces")
             _text(breaker["part_number"], "Part number")

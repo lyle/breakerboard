@@ -40,31 +40,41 @@ header{padding-bottom:16px}.brand-icon{width:46px;height:46px;line-height:44px;f
 .entity-result-note{padding:6px;margin:0}
 @media(max-width:750px){.entity-picker input{font-size:16px}.energy-options .form-grid{grid-template-columns:minmax(0,1fr)}}
 
-/* Physical hardware: labels stay outside the body, handles face the center. */
-.physical-slot .physical-device{display:flex;gap:5px;align-items:stretch;min-width:0;flex:1}
-.physical-slot.right .physical-device{flex-direction:row-reverse}
-.physical-labels{flex:1;min-width:0;display:grid;grid-template-rows:repeat(var(--handle-count),minmax(44px,1fr));gap:3px}
-.physical-labels .circuit-button{min-height:44px;min-width:0;padding:6px;gap:6px;align-items:center;overflow-wrap:anywhere}
-.physical-labels .number{min-width:0;max-width:42%;padding:0;align-self:center}
-.physical-body{display:grid;grid-template-rows:repeat(var(--handle-count),minmax(44px,1fr));gap:3px;min-width:44px;max-width:86px;flex:0 0 18%;padding:4px;background:var(--bb-surface);border:1px solid var(--bb-line);border-radius:7px}
-.physical-body:hover,.physical-device:focus-within .physical-body{border-color:var(--bb-accent);box-shadow:0 0 0 1px var(--bb-accent)}
-.physical-handle{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:1px solid var(--bb-line);border-radius:4px;min-width:0;color:var(--primary-text-color,#e8edf3);background:var(--primary-background-color,#10161f)}
-.physical-handle b{font-size:12px}.physical-handle b:after{content:"A";font-size:8px;font-weight:400}
-.physical-handle i{width:55%;height:7px;display:block;background:var(--bb-muted);border-radius:2px;opacity:.7}
-.physical-handle small{font-size:7px;line-height:1;overflow-wrap:anywhere;text-align:center}
-.physical-handle.tied{border-inline-start:3px solid var(--bb-accent)}
-.physical-handle.tied-end{border-top:2px solid var(--bb-accent)}
+/* Breakers to scale: labels outside the body, handles facing the center. Every space has one height (--space),
+   so a tandem or quad handle is half of it. A row grows only when its text needs more room. */
+.board,.guide{--space:92px;--body:84px;--nub:40px;--handle:var(--primary-background-color,#10161f);--handle-ink:var(--primary-text-color,#e8edf3);--handle-line:var(--bb-muted);--body-bg:color-mix(in srgb,var(--bb-surface) 86%,var(--primary-text-color,#e8edf3));--tie:var(--bb-muted)}
+.board-grid{grid-auto-rows:minmax(var(--space),auto)}
+.physical-device{display:flex;gap:5px;align-items:stretch;min-width:0;flex:1}
+.right .physical-device{flex-direction:row-reverse}
+.physical-labels{flex:1;min-width:0;display:grid;grid-template-rows:repeat(var(--handle-count,1),minmax(44px,1fr));gap:3px}
+.physical-labels .circuit-button{min-height:44px;min-width:0;padding:4px 8px;gap:8px;align-items:center;overflow-wrap:anywhere}
+.physical-labels .number{min-width:30px;max-width:42%;padding:0;align-self:center}
+.tandem .circuit-label>small,.quad .circuit-label>small,.tandem .mapping,.quad .mapping{display:inline;margin:0 6px 0 0}.right.tandem .mapping,.right.quad .mapping{margin:0}
+.physical-body{display:grid;grid-template-rows:repeat(var(--handle-count,1),minmax(44px,1fr));gap:3px;flex:0 0 var(--body);min-width:44px;padding:0;background:var(--body-bg);border:1px solid var(--bb-line);border-radius:5px}
+button.physical-body:hover,button.physical-body:focus-visible{border-color:var(--bb-accent);box-shadow:0 0 0 1px var(--bb-accent)}
+.physical-handle{position:relative;display:flex;align-items:center;justify-content:flex-end;padding:0 5px}.right .physical-handle{justify-content:flex-start}
+.physical-handle b{display:flex;align-items:center;justify-content:center;width:var(--nub);height:62%;border:1px solid var(--handle-line);border-radius:4px;background:var(--handle);color:var(--handle-ink);font-size:14px}
+.tandem .physical-handle b,.quad .physical-handle b{height:74%}.physical-handle.free b{background:transparent;border-style:dashed}
+/* A tie runs from the middle of one handle to the middle of the next one in its circuit. */
+.tie{position:absolute;top:50%;height:calc(100% + 3px);right:calc(var(--nub) + 5px);width:8px;border-radius:2px;background:var(--tie)}.right .tie{right:auto;left:calc(var(--nub) + 5px)}
+.tie.around{height:calc(300% + 9px);width:17px;background:none;border:3px solid var(--tie);border-right:0;border-radius:4px 0 0 4px}.right .tie.around{border:3px solid var(--tie);border-left:0;border-radius:0 4px 4px 0}
+.blank{flex:0 0 var(--body);border:1px solid var(--bb-line);border-radius:5px;background:var(--body-bg);opacity:.45}
+.physical-device>.unassigned{min-width:0;min-height:44px}.unassigned .number{align-self:center;padding:0}
+.physical-labels .circuit-label>small:empty{display:none}
+span.circuit-button{pointer-events:none}
+.guide{border:1px solid var(--bb-line);border-radius:12px;background:var(--bb-surface);padding:20px 22px;margin:0 0 16px;line-height:1.5}.guide h2{font-size:22px;outline:none}.guide h3{margin:18px 0 6px;font-size:15px}.guide p{max-width:72ch;margin:8px 0}.guide ul{margin:0 0 12px;padding-left:20px;max-width:72ch}.guide li{margin:4px 0}.guide .primary{min-height:44px;margin-top:6px}
+.guide-pictures{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px 24px;margin:16px 0}.guide figure{margin:0;display:flex;flex-direction:column;justify-content:flex-end}.guide .slot{height:calc(var(--space)*var(--spaces));flex:none}.guide figcaption{font-size:13px;color:var(--bb-muted);margin-top:9px}.guide figcaption strong{display:block;color:var(--primary-text-color,#e8edf3);font-size:14px}
 .unmapped-handle,.continuation-label{display:flex;align-items:center;justify-content:center;min-height:44px;min-width:0;padding:5px;font-size:10px;color:var(--bb-muted);border:1px dashed var(--bb-line);border-radius:7px;overflow-wrap:anywhere}
 .hardware-circuit{width:100%;display:flex;gap:8px;justify-content:space-between;align-items:center;text-align:left;margin-bottom:6px;min-height:44px}
 .appearance-toggle{padding:4px 8px;min-height:44px;font-size:10px}
 .board-top{height:auto;min-height:48px}
 .board.realistic{background:linear-gradient(135deg,#a7aeb5,#6c747d);border-color:#5c6672}
 .realistic .board-grid{background:#4b535c;padding:5px}
-.realistic .physical-body{background:#171a20;border-color:#0c0e11}
-.realistic .physical-handle{background:linear-gradient(90deg,#1c2027,#3a4049,#171b20);color:#f7f7f4;border-color:#090b0d}
+.board.realistic{--handle:linear-gradient(#454c56,#23282f 60%,#1a1e24);--handle-ink:#f7f7f4;--handle-line:#090b0d;--body-bg:#171a20;--tie:#747c86}
+.realistic .physical-body{border-color:#0c0e11}.realistic .blank{opacity:1;background:#2b3037;border-color:#0c0e11}
 .realistic .physical-labels .breaker{background:#f9f6e9;color:#242b34;border-color:#bab8ae}
 .realistic .physical-labels .number,.realistic .circuit-label small,.realistic .mapping,.realistic .monitor-readings{color:#46515d}
 .realistic .board-top,.realistic .board-bottom{color:#18222c}
 /* The button sits on a theme-colored surface, so it needs the theme's text color, not the steel panel's. */
 .realistic .appearance-toggle{color:var(--primary-text-color,#e8edf3)}
-@media(max-width:750px){.physical-labels .circuit-button{flex-wrap:wrap;gap:3px;padding:4px}.physical-labels .circuit-label{flex-basis:100%;text-align:left}.physical-slot.right .physical-labels .circuit-label{text-align:right}.physical-body{min-width:44px;padding:3px}.physical-handle b{font-size:10px}.physical-handle small{font-size:6px}.physical-labels .mapping{font-size:8px}.physical-labels .number{max-width:100%;font-size:10px}.appearance-toggle{font-size:9px}.physical-device{gap:3px!important}}
+@media(max-width:750px){.board,.guide{--body:46px;--nub:30px}.physical-labels .circuit-button{padding:4px 5px;gap:4px}.physical-labels .number{min-width:18px;font-size:10px}.physical-labels .mapping{font-size:8px}.physical-handle{padding:0 3px}.physical-handle b{font-size:12px}.tie{width:5px;right:calc(var(--nub) + 3px)}.right .tie{left:calc(var(--nub) + 3px)}.tie.around{width:9px;border-width:2px}.right .tie.around{border-width:2px}.tie.around{border-right:0}.right .tie.around{border-left:0}.appearance-toggle{font-size:9px}.physical-device{gap:3px!important}.guide{padding:16px}.guide .physical-body{--body:60px}}
