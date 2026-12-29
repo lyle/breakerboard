@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Convert to quad now names the two spaces it will use, so the lower tandem of a pair can join the one above it. Before, it always joined the space below.
+- Split an untied quad back into two tandems without deleting its circuits.
+- The button that turns off the realistic look is readable on dark themes.
+
 ## 0.5.0
 
 - Physical breaker records: standard, tandem and quad bodies with optional part numbers, hardware notes, tied handle assignments and a realistic appearance option.

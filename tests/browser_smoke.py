@@ -301,6 +301,11 @@ async def main():
         await physical.get_by_role("button",name="Close",exact=True).click()
         await physical.get_by_role("button",name="Realistic look",exact=True).click()
         assert await physical.locator(".board.realistic").count()==1
+        # The button that switches back must stay readable (WCAG AA) on its own surface.
+        contrast=await physical.get_by_role("button",name="Theme look",exact=True).evaluate("""e => {
+          const lum=c=>{const v=c.match(/[0-9.]+/g).slice(0,3).map(n=>{n/=255;return n<=.03928?n/12.92:((n+.055)/1.055)**2.4;});return .2126*v[0]+.7152*v[1]+.0722*v[2];};
+          const s=getComputedStyle(e),[x,y]=[lum(s.color),lum(s.backgroundColor)].sort((a,b)=>b-a);return (x+.05)/(y+.05);}""")
+        assert contrast>=4.5,f"Theme look button contrast is {contrast:.1f}"
         await physical.get_by_role("button",name="Theme look",exact=True).click()
         await physical.locator("breakerboard-panel").evaluate("""e => {e.hass={...e._hass,areas:{kitchen:{name:"Kitchen"}}}}""")
         await physical.get_by_role("button",name="Breaker 1: Kitchen counter",exact=True).click()
@@ -321,6 +326,28 @@ async def main():
         assert linked["verified"]==date
         await physical.get_by_role("button",name="Rooms",exact=True).click()
         await physical.get_by_role("heading",name="New kitchen",exact=False).wait_for()
+        # Two tandems become a quad from the lower one, then split again with every circuit in place.
+        await physical.get_by_role("button",name="Panel",exact=True).click()
+        physical.on("dialog",lambda d: asyncio.ensure_future(d.accept()))
+        for space in ("24","26"):
+            await physical.get_by_role("button",name="+ Physical breaker",exact=True).click()
+            await physical.get_by_label("Starting space",exact=True).fill(space)
+            await physical.get_by_label("Hardware type",exact=True).select_option("tandem")
+            await physical.get_by_role("button",name="Save physical breaker",exact=True).click()
+            await physical.get_by_role("button",name="Add circuit",exact=True).click()
+            await physical.get_by_label("Circuit name",exact=True).fill(f"Half in {space}")
+            await physical.get_by_role("button",name="Save breaker",exact=True).click()
+            await physical.get_by_role("button",name=f"Breaker {space}A: Half in {space}",exact=True).wait_for()
+        await physical.get_by_role("button",name="Physical breaker 26, tandem",exact=True).click()
+        assert await physical.get_by_role("button",name="Convert to quad in").all_inner_texts()==["Convert to quad in 24/26","Convert to quad in 26/28"]
+        await physical.get_by_role("button",name="Convert to quad in 24/26",exact=True).click()
+        await physical.get_by_role("heading",name="Physical breaker 24/26",exact=True).wait_for()
+        await physical.get_by_role("button",name="Split into two tandems",exact=True).click()
+        await physical.get_by_role("heading",name="Physical breaker 24",exact=True).wait_for()
+        await physical.get_by_role("button",name="Close",exact=True).click()
+        for space in ("24","26"):
+            assert await physical.get_by_role("button",name=f"Physical breaker {space}, tandem",exact=True).count()==1
+            assert await physical.get_by_role("button",name=f"Breaker {space}A: Half in {space}",exact=True).count()==1
         await physical_context.close()
         assert not errors, errors
         print("PASS: full directory workflows, guided mapping, printing, photo upload/export/restore, read-only photo viewing, device/entity mapping, native entity details and optional live circuit monitors")

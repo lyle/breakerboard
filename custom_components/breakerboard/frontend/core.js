@@ -130,21 +130,45 @@ export function putCircuit(panel,draft) {
   if(i<0) target.circuits.push(c); else target.circuits[i]=c;
   return target;
 }
+// Where a quad that includes this tandem can start: its own space, or the one
+// above. The other two handles must be empty or belong to another tandem.
+export function quadStarts(panel,b) {
+  if(b.type!=="tandem")return [];
+  return [b.slot-2,b.slot].filter(start=>{
+    const other=start===b.slot?b.slot+2:start, at=panel.breakers.find(x=>breakerSlots(x).includes(other));
+    return start>=1 && start+2<=panel.spaces && (!at || at.type==="tandem");
+  });
+}
 // Convert two adjacent tandem records without guessing any tied circuit.
-export function promoteTandem(panel,id) {
-  const b=panel.breakers.find(b=>b.id===id);
-  if(!b || b.type!=="tandem" || b.slot+2>panel.spaces)throw new Error("A quad needs two adjacent spaces on the same side.");
-  const next=panel.breakers.find(x=>breakerSlots(x).includes(b.slot+2));
-  if(next && (next.type!=="tandem" || next.slot!==b.slot+2))throw new Error("The next same-side space is occupied by another breaker.");
-  if(next && b.part_number && next.part_number && b.part_number!==next.part_number)
-    throw new Error("Resolve the different hardware part numbers before combining these records.");
-  if(next){
+export function promoteTandem(panel,id,start=panel.breakers.find(b=>b.id===id)?.slot) {
+  const chosen=panel.breakers.find(b=>b.id===id);
+  if(!chosen || chosen.type!=="tandem" || ![chosen.slot-2,chosen.slot].includes(start) || start<1 || start+2>panel.spaces)
+    throw new Error("A quad needs two adjacent spaces on the same side.");
+  if(!quadStarts(panel,chosen).includes(start))throw new Error("The next same-side space is occupied by another breaker.");
+  const at=slot=>panel.breakers.find(x=>x.slot===slot), b=at(start)||chosen, next=at(start+2);
+  if(b===next) { // Only the lower half is recorded; its circuits keep their positions.
+    b.slot=start;b.circuits.forEach(c=>{c.handles=c.handles.map(h=>h+2);});
+  } else if(next) {
+    if(b.part_number && next.part_number && b.part_number!==next.part_number)
+      throw new Error("Resolve the different hardware part numbers before combining these records.");
     b.part_number=b.part_number||next.part_number;
     b.notes=[b.notes,next.notes].filter(Boolean).join("\n");
     b.circuits.push(...next.circuits.map(c=>({...c,handles:c.handles.map(h=>h+2)})));
     panel.breakers=panel.breakers.filter(x=>x!==next);
   }
   b.type="quad";b.span=2;return b;
+}
+// The reverse: each half of an untied quad becomes its own tandem. Hardware
+// details stay with the upper one, and every circuit keeps its position.
+export function splitQuad(panel,id) {
+  const b=panel.breakers.find(b=>b.id===id);
+  if(!b || b.type!=="quad")throw new Error("Only a quad can be split into two tandems.");
+  const tied=b.circuits.find(c=>c.handles.length>1);
+  if(tied)throw new Error(`${tied.name} uses tied handles ${handleLabel(b,tied.handles)}. Open that circuit and assign it one handle first.`);
+  const lower=b.circuits.filter(c=>c.handles[0]>1).map(c=>({...c,handles:[c.handles[0]-2]}));
+  b.circuits=b.circuits.filter(c=>c.handles[0]<2);b.type="tandem";b.span=1;
+  if(lower.length)panel.breakers.push({...newBreaker(b.slot+2,"tandem"),circuits:lower});
+  return b;
 }
 // An explicit merge of two recorded halves into one tied circuit preserves
 // fixtures and notes; conflicting monitor IDs must be reconciled by the user.

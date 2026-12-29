@@ -121,8 +121,9 @@ The **Realistic look** toggle is a local browser preference; the default follows
 Home Assistant colors. Moving hardware clears affected verification dates.
 
 If you previously represented a quad as two adjacent tandem records, open the
-upper tandem and choose **Convert to quad**. The operation retains circuits and
-fixtures, without guessing which handles are tied. Explicitly combine two
+tandem in either space and choose **Convert to quad**. The operation retains circuits and
+fixtures, without guessing which handles are tied. **Split into two tandems**
+reverses it once no handles are tied. Explicitly combine two
 recorded inner or outer handles only after confirming their physical mapping.
 The retained circuit keeps both fixture collections and notes, clears its
 verification, and rejects conflicting amperages or monitor IDs until reconciled.
