@@ -185,6 +185,8 @@ export function arrangeBreaker(panel,source,{type,span,slot,ties={}},{edits={},e
     return c;
   });
   const split=new Map();
+  // Both halves of a quad are real hardware, so the other one stays even without a labeled circuit.
+  if(saved && !moving && source.type==="quad") for(const n of own) if(!inside(n)) split.set(n,newBreaker(n,"tandem"));
   for(const x of pool) if(x.before && !x.spots.some(([n])=>inside(n))) {
     const [n,half]=x.spots[0];
     if(!split.has(n)) split.set(n,newBreaker(n,"tandem"));

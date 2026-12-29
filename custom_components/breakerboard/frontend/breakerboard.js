@@ -1,8 +1,8 @@
 import {escapeHTML as h, uid, label, rooms, matches, validate, kinds, printHTML,
-  roomNames, numberedFixtures, copyFixture, needsVerification, localDate, printPresets, printOptions, areaFor, areaRooms, panelCircuits, breakerSlots, handleSets, handlePosition, handleLabel, projectCircuit, newBreaker, putCircuit, removeCircuit, arrangeBreaker, breakerStarts, finishBreaker} from "./core.js?v=0.5.0";
-import {photoIds,makeBackup,parseBackup,preparePhoto,monitorCompatible,monitorReading,MAX_BACKUP_BYTES} from "./media.js?v=0.5.0";
+  roomNames, numberedFixtures, copyFixture, needsVerification, localDate, printPresets, printOptions, areaFor, areaRooms, panelCircuits, breakerSlots, handleSets, handlePosition, handleLabel, projectCircuit, newBreaker, putCircuit, removeCircuit, arrangeBreaker, breakerStarts, finishBreaker} from "./core.js?v=0.6.0-beta.1";
+import {photoIds,makeBackup,parseBackup,preparePhoto,monitorCompatible,monitorReading,MAX_BACKUP_BYTES} from "./media.js?v=0.6.0-beta.1";
 
-const styleURL = new URL("./style.css?v=0.5.0", import.meta.url).href;
+const styleURL = new URL("./style.css?v=0.6.0-beta.1", import.meta.url).href;
 const clone = value => structuredClone(value);
 // A breaker is the device you can pull out; a circuit is what one handle, or a tied set of handles, controls.
 const breakerName = b => b.type==="standard" ? ["Single-pole","Double-pole","Triple-pole"][b.span-1] : b.type==="tandem" ? "Tandem" : "Quad";
@@ -251,7 +251,7 @@ class BreakerBoard extends HTMLElement {
     const before=new Map(this.selectedPanel.breakers.flatMap(b=>b.circuits).map(c=>[c.id,c]));
     const freed=saved?breakerSlots(source).filter(n=>!now.includes(n) && !plan.split.some(b=>b.slot===n)):[];
     return [...plan.covered.map(b=>`The ${breakerName(b).toLowerCase()} breaker in ${spaces(b)} becomes part of this one.`),
-      ...plan.split.map(b=>`The circuits in ${spaces(b)} move to their own tandem breaker.`),
+      ...plan.split.map(b=>b.circuits.length?`The circuits in ${spaces(b)} move to their own tandem breaker.`:`An unlabeled tandem breaker stays in ${spaces(b)}.`),
       ...(freed.length?[`Space${freed.length>1?"s":""} ${freed.join(" and ")} will be empty.`]:[]),
       ...plan.merged.map(m=>{const c=v.circuits.find(c=>c.id===m.into);return `“${m.name}” on ${m.from} joins “${c.name}” on ${handleLabel(v,c.handles)}. Its fixtures and notes are kept.`;}),
       ...v.circuits.filter(c=>before.get(c.id)?.verified && !c.verified).map(c=>`“${c.name}” will need checking again.`)];
