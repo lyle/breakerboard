@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0-beta.1
 
 - One meaning for each word: a **breaker** is the device you can pull out, and a **circuit** is what one handle, or a tied set of handles, controls. "Physical breaker" and "hardware" are now "breaker", and "Save breaker" on the circuit form is now "Save circuit". Saved data and backups did not change.
 - A short guide with pictures explains breakers and circuits the first time you open BreakerBoard in a browser. To read it again, choose **More options → Breakers and circuits**.
@@ -8,6 +8,10 @@
 - Convert to quad now names the two spaces it will use, so the lower tandem of a pair can join the one above it. Before, it always joined the space below.
 - Split an untied quad back into two tandems without deleting its circuits.
 - The button that turns off the realistic look is readable on dark themes.
+- Preserve both physical tandem positions when splitting a quad, even if neither half has labeled circuits.
+- Thanks to **Lyle Troxell (@lyle)** for contributing the quad conversion and dark-theme fixes ([#15](https://github.com/rynecoop/breakerboard/pull/15)), and the breaker/circuit terminology, illustrated guide, scaled panel, and accessibility improvements ([#16](https://github.com/rynecoop/breakerboard/pull/16)).
+
+**Beta — opt-in testing.** Schema 3 is unchanged. Back up your directory and photos before upgrading. Please report feedback before stable promotion.
 
 ## 0.5.0
 
