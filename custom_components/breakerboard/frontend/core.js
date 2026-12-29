@@ -167,7 +167,7 @@ export function splitQuad(panel,id) {
   if(tied)throw new Error(`${tied.name} uses tied handles ${handleLabel(b,tied.handles)}. Open that circuit and assign it one handle first.`);
   const lower=b.circuits.filter(c=>c.handles[0]>1).map(c=>({...c,handles:[c.handles[0]-2]}));
   b.circuits=b.circuits.filter(c=>c.handles[0]<2);b.type="tandem";b.span=1;
-  if(lower.length)panel.breakers.push({...newBreaker(b.slot+2,"tandem"),circuits:lower});
+  panel.breakers.push({...newBreaker(b.slot+2,"tandem"),circuits:lower});
   return b;
 }
 // An explicit merge of two recorded halves into one tied circuit preserves

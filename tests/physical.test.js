@@ -139,3 +139,17 @@ test("an untied quad splits into two tandems and back without losing anything",(
   const tied=quad();p.breakers=p.breakers.filter(x=>x.slot<20);p.breakers.push(tied);const copy=structuredClone(p);
   assert.throws(()=>splitQuad(p,tied.id),/Oven uses tied handles 20B\/22A/);assert.deepEqual(p,copy);
 });
+test("splitting an untied quad preserves both physical tandem positions even if one is unlabeled",()=>{
+  for(const handles of [[],[0],[3]]){
+    const d=doc(),p=d.panels[0],b=newBreaker(20,"quad");
+    b.part_number="Q-UNLABELED";b.notes="Physical hardware exists even without labeled circuits";
+    b.circuits=handles.map(h=>({...tandem(20,h%2).circuits[0],handles:[h],power_entity_id:"sensor.test_power",fixtures:[{id:"fixture-"+h,room:"Kitchen",name:"Test fixture",kind:"light",notes:"",area_id:"kitchen",entity_id:"light.test"}]}));
+    p.breakers.push(b);validate(d);
+    const snapshot=panelCircuits(p).filter(c=>c.breakerId===b.id).map(c=>({id:c.id,position:label(c),fixtures:c.fixtures,verified:c.verified,power:c.power_entity_id}));
+    splitQuad(p,b.id);validate(d);
+    assert.equal(p.breakers.find(x=>x.slot===20)?.type,"tandem");
+    assert.equal(p.breakers.find(x=>x.slot===22)?.type,"tandem");
+    assert.equal(b.part_number,"Q-UNLABELED");assert.ok(b.notes);
+    assert.deepEqual(panelCircuits(p).filter(c=>snapshot.some(s=>s.id===c.id)).map(c=>({id:c.id,position:label(c),fixtures:c.fixtures,verified:c.verified,power:c.power_entity_id})),snapshot);
+  }
+});
