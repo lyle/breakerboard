@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- One meaning for each word: a **breaker** is the device you can pull out, and a **circuit** is what one handle, or a tied set of handles, controls. "Physical breaker" and "hardware" are now "breaker", and "Save breaker" on the circuit form is now "Save circuit". Saved data and backups did not change.
+- A short guide with pictures explains breakers and circuits the first time you open BreakerBoard in a browser. To read it again, choose **More options → Breakers and circuits**.
+- Breakers are drawn to scale: every space has the same height, tandem and quad handles are half of one, and a bar joins tied handles.
 - Convert to quad now names the two spaces it will use, so the lower tandem of a pair can join the one above it. Before, it always joined the space below.
 - Split an untied quad back into two tandems without deleting its circuits.
 - The button that turns off the realistic look is readable on dark themes.

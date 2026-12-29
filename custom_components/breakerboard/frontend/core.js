@@ -105,7 +105,7 @@ export function putCircuit(panel,draft) {
   const fixed=panel.breakers.find(b=>b.id===draft.breakerId);
   let target, handles;
   if(draft.fixedBreaker || draft.physicalType==="quad") {
-    if(!fixed) throw new Error("The physical breaker no longer exists.");
+    if(!fixed) throw new Error("The breaker no longer exists.");
     target=fixed; handles=draft.handles;
   } else {
     const type=draft.tandem?"tandem":"standard", span=draft.tandem?1:draft.poles;
@@ -120,7 +120,7 @@ export function putCircuit(panel,draft) {
   }
   if(previous && previous!==target) {
     if(previous.circuits.length===1 && (previous.part_number || previous.notes))
-      throw new Error("Move this circuit using its physical breaker settings to preserve the hardware details.");
+      throw new Error("To move this circuit, open its breaker and change the starting space. That keeps the part number and notes.");
     previous.circuits=previous.circuits.filter(c=>c.id!==draft.id);
     if(!previous.circuits.length) panel.breakers=panel.breakers.filter(b=>b!==previous);
   }
@@ -150,7 +150,7 @@ export function promoteTandem(panel,id,start=panel.breakers.find(b=>b.id===id)?.
     b.slot=start;b.circuits.forEach(c=>{c.handles=c.handles.map(h=>h+2);});
   } else if(next) {
     if(b.part_number && next.part_number && b.part_number!==next.part_number)
-      throw new Error("Resolve the different hardware part numbers before combining these records.");
+      throw new Error("These breakers have different part numbers. Correct them before combining.");
     b.part_number=b.part_number||next.part_number;
     b.notes=[b.notes,next.notes].filter(Boolean).join("\n");
     b.circuits.push(...next.circuits.map(c=>({...c,handles:c.handles.map(h=>h+2)})));
@@ -234,10 +234,10 @@ export function validate(document, legacy=false) {
       }
       continue;
     }
-    check(Array.isArray(p.breakers) && p.breakers.length<=120,"Too many physical breakers.");
+    check(Array.isArray(p.breakers) && p.breakers.length<=120,"Too many breakers.");
     let count=0;
     for(const b of p.breakers) {
-      check(keys(b,["id","slot","type","span","part_number","notes","circuits"]),"Invalid physical breaker fields.");id(b.id);
+      check(keys(b,["id","slot","type","span","part_number","notes","circuits"]),"Invalid breaker fields.");id(b.id);
       check(integer(b.slot,1,p.spaces) && integer(b.span,1,3),"Check starting space and breaker size.");
       check(["standard","tandem","quad"].includes(b.type) && (b.type==="standard" || b.span===(b.type==="tandem"?1:2)),"Tandems occupy one space and quads occupy two same-side spaces.");
       check(text(b.part_number,200) && text(b.notes,5000),"Invalid breaker details.");
@@ -320,6 +320,6 @@ export function printHTML(panel, options={}) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${h(panel.name)} — BreakerBoard</title>
   <style>body{font-family:Arial,sans-serif;margin:0.3in;color:#111}main{width:${width}in;max-width:100%;${cutline ? "outline:1px dashed #888;outline-offset:5px;" : ""}}h1{font-size:1.6em;margin:0 0 6px}p{margin:4px 0}table{border-collapse:collapse;width:100%;font-size:${font}pt;margin-top:16px;table-layout:fixed}td,th{border:1px solid #555;padding:7px;vertical-align:top;overflow-wrap:anywhere}th:nth-child(1),th:nth-child(3){width:8%}tr{break-inside:avoid}.tandem-cell{padding:0}.tandem{margin:0}.tandem td{border:0}.tandem td:first-child{width:16%}.tandem tr+tr td{border-top:1px solid #aaa}ul{padding-left:15px;margin:4px 0}small,footer{font-size:8pt}footer{margin-top:12px}button{padding:12px;margin-bottom:20px}@media print{button{display:none}body{margin:0}main{max-width:none}@page{size:${{letter:"Letter",a4:"A4",legal:"Legal"}[paper]} ${orientation};margin:0.3in}}</style>
   <button onclick="window.print()">Print / Save as PDF</button><main><h1>${h(panel.name)}</h1><p>${h(panel.location)}${panel.main_amps ? ` · ${panel.main_amps}A main` : ""} · ${panel.spaces} spaces</p>
-  <table><thead><tr><th scope="col" aria-label="Odd breaker number">#</th><th scope="col">Circuit / serves</th><th scope="col" aria-label="Even breaker number">#</th><th scope="col">Circuit / serves</th></tr></thead><tbody>${Array.from({length:panel.spaces/2},(_,i)=>`<tr>${cell(i*2+1)}${cell(i*2+2)}</tr>`).join("")}</tbody></table>
+  <table><thead><tr><th scope="col" aria-label="Odd space number">#</th><th scope="col">Circuit / serves</th><th scope="col" aria-label="Even space number">#</th><th scope="col">Circuit / serves</th></tr></thead><tbody>${Array.from({length:panel.spaces/2},(_,i)=>`<tr>${cell(i*2+1)}${cell(i*2+2)}</tr>`).join("")}</tbody></table>
   <footer>BreakerBoard · Printed ${new Date().toLocaleDateString()} · Recorded assignments; verify before electrical work.</footer></main></html>`;
 }

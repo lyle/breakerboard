@@ -2,9 +2,9 @@
 
 ![BreakerBoard logo](docs/images/brand.svg)
 
-**Know what every breaker powers.**
+**Know what every circuit powers.**
 
-A free, open-source electrical panel directory for Home Assistant. Build a visual panel, tap a breaker to document its lights and outlets, find circuits by room, and print a sheet for the panel door. No subscription, separate account, cloud service, tracking, monitoring hardware, or runtime JavaScript dependencies.
+A free, open-source electrical panel directory for Home Assistant. Build a visual panel, tap a circuit to document its lights and outlets, find circuits by room, and print a sheet for the panel door. No subscription, separate account, cloud service, tracking, monitoring hardware, or runtime JavaScript dependencies.
 
 **Status: early release, available in the Home Assistant Marketplace (HACS catalog).** Automated data, browser, Home Assistant runtime, hassfest and HACS checks run on every change. Real-world reports from household installations are welcome; please [open an issue](https://github.com/rynecoop/breakerboard/issues) if something does not work. See [the lab checklist](docs/LAB.md) for the validation record. This project is independent of the commercial Breaker Box app and does not use its code, artwork or branding.
 
@@ -17,10 +17,10 @@ A free, open-source electrical panel directory for Home Assistant. Build a visua
 - Visual US-style panels with odd spaces on the left and even spaces on the right.
 - Multiple named panels, locations, main ratings and custom even space counts (2–120).
 - One-, two- and three-pole circuits; multi-pole breakers occupy adjacent rows on the same side.
-- Standard, tandem and quad physical breakers with optional part numbers and hardware notes. Tandem halves and tied quad handles have independent circuit assignments.
-- Theme-aware physical breaker bodies with optional realistic steel-panel appearance; tap a body for hardware details or a circuit label for its fixtures.
+- Standard, tandem and quad breakers with optional part numbers and notes. Each handle, or tied set of handles, has its own circuit.
+- Breakers drawn to scale with tied handles joined, in your theme's colors or an optional realistic steel-panel look. Tap a label for its circuit or the handles for their breaker.
 - Stable Home Assistant area links that keep fixtures connected when an area is renamed.
-- Individual fixtures with a room, type, location/name and notes. One room can span multiple breakers.
+- Individual fixtures with a room, type, location/name and notes. One room can span multiple circuits.
 - Optional Home Assistant device and entity links for each fixture, with native entity details.
 - Private fixture photos, uploaded locally, resized and normalized to JPEG without EXIF metadata.
 - Optional whole-circuit power and energy sensor links, with live readings and native sensor history/details.
@@ -91,53 +91,79 @@ type: custom:breakerboard-card
 ## Everyday workflow
 
 1. Create a panel with its actual number of numbered spaces. A new panel opens **Quick label** so you can name several empty spaces at once.
-2. Tap a space to open the breaker. Enter its name, rating and pole count.
+2. Tap an empty space. Enter the circuit's name, amps and pole count.
 3. Add individual fixtures: for example, **Kitchen → Outlet beside refrigerator → outlet**.
 4. Enter a verification date only after checking the assignment.
-5. Choose **Save breaker**. Changes are saved to Home Assistant automatically.
-6. Use **Find a breaker** or **Rooms** when you need to locate a circuit.
+5. Choose **Save circuit**. Changes are saved to Home Assistant automatically.
+6. Use **Find a circuit** or **Rooms** when you need to locate a circuit.
 
-For faster setup, open **Check labels → Review next circuit**. In the breaker editor, expand **Add numbered fixtures in a batch** to create a set such as Outlet #1–#6. Numbering continues across circuits in the same room; explicit duplicate numbers are rejected. Room fields suggest previously used room names and Home Assistant areas. A fixture can match a unique Home Assistant area by room name, select an area explicitly, or remain free text. Linked fixtures use the persistent area ID, display the current area name, and retain the last known room name if the area is unavailable. **Duplicate fixture** preserves its type, notes and area ID while assigning a fresh name and ID.
+For faster setup, open **Check labels → Review next circuit**. In the circuit editor, expand **Add numbered fixtures in a batch** to create a set such as Outlet #1–#6. Numbering continues across circuits in the same room; explicit duplicate numbers are rejected. Room fields suggest previously used room names and Home Assistant areas. A fixture can match a unique Home Assistant area by room name, select an area explicitly, or remain free text. Linked fixtures use the persistent area ID, display the current area name, and retain the last known room name if the area is unavailable. **Duplicate fixture** preserves its type, notes and area ID while assigning a fresh name and ID.
 
 Changing a circuit assignment or adding, removing or editing mapped fixtures clears its previous verification date. After checking the mapping, choose **I checked this today**. **Apply & next unchecked** saves the change and moves to another pending circuit.
 
 Every save is checked against the directory's current revision. If saving fails, your edits stay visible with a **Save changes** button to retry. If another device saved first, BreakerBoard refuses to overwrite that newer revision; back up your work before reloading. **More options → Undo last saved change** reverts the most recent save made in the current session. **Restore directory** replaces the whole directory after confirmation. **Back up directory** exports the current directory.
 
-## Physical breakers
+## Breakers and circuits
 
-Tap **+ Physical breaker** to record the hardware itself, including its starting
-space, type and optional manufacturer part number or notes. Three types are supported:
+BreakerBoard uses these words the same way everywhere:
 
-- **Standard:** one-, two- or three-space body containing one circuit.
-- **Tandem:** one space, two independent handles (A and B).
-- **Quad:** two same-side spaces with four handles. A circuit can use one handle
-  or either explicitly selected tied pair (inner or outer).
+| Word | What it means |
+| --- | --- |
+| **Space** | A numbered position in the panel. |
+| **Breaker** | The device you can pull out of the panel. It fills one, two or three spaces. |
+| **Handle** | A switch on a breaker. |
+| **Circuit** | What one handle controls, or a set of handles that are tied together. |
 
-Tap the breaker body to edit hardware details or add a circuit to available
-handles. Tap a circuit label to edit what it powers, fixtures, monitors and
-verification. A tied circuit appears once with both positions (for example
-6B/8A). Part numbers and hardware notes can be searched on mapped circuits.
-The **Realistic look** toggle is a local browser preference; the default follows
-Home Assistant colors. Moving hardware clears affected verification dates.
+So one breaker can hold several circuits:
 
-If you previously represented a quad as two adjacent tandem records, open the
-tandem in either space and choose **Convert to quad**. The operation retains circuits and
-fixtures, without guessing which handles are tied. **Split into two tandems**
-reverses it once no handles are tied. Explicitly combine two
-recorded inner or outer handles only after confirming their physical mapping.
-The retained circuit keeps both fixture collections and notes, clears its
-verification, and rejects conflicting amperages or monitor IDs until reconciled.
+![A double-pole breaker with one circuit, a tandem with two and a quad with three](docs/images/breakers-and-circuits.png)
+
+Version 0.5.0 called the breaker a "physical breaker" or "hardware", and
+sometimes called a circuit a "breaker". Only the words and the drawing changed;
+saved directories and backups are the same. The app explains this once in each
+browser. To read it again, choose **More options → Breakers and circuits**.
+
+In the panel view:
+
+- Tap a **label** to edit its circuit: name, amps, rooms, fixtures, monitors and
+  verification.
+- Tap the **handles** to edit their breaker: starting space, type, part number
+  and notes, or to add a circuit to free handles.
+
+The panel is drawn to scale. Every space has the same height, a tandem or quad
+handle is half of one, and a bar joins tied handles. A row grows only when its
+text needs more room. The drawing does not show whether a breaker is on or off.
+
+There are three breaker types:
+
+- **Standard:** single-, double- or triple-pole, with one circuit.
+- **Tandem** (also called a duplex or twin): one space, two independent handles (A and B).
+- **Quad:** two spaces on the same side, four handles. A circuit can use one
+  handle or a tied pair: the two inner handles or the two outer ones.
+
+Tap **+ Add breaker** to record one. A tied circuit appears once with both
+positions (for example 6B/8A). Search also finds the part number and notes of
+the breaker a circuit is on. Moving a breaker clears the verification dates of
+its circuits. The **Realistic look** toggle is a preference of the current
+browser; the default follows Home Assistant colors.
+
+If you recorded a quad as two tandems, open the tandem in either space and
+choose **Convert to quad**. This keeps circuits and fixtures, and does not guess
+which handles are tied. **Split into two tandems** reverses it once no handles
+are tied. Combine two inner or outer handles only after you confirm that they
+are tied. The combined circuit keeps both sets of fixtures and notes, clears its
+verification, and refuses different amps or monitor IDs until you correct them.
 This is a directory, not an electrical compatibility or safety validator.
 
 ## Devices, photos and optional energy monitoring
 
 | Record | Optional connection | What it means |
 | --- | --- | --- |
-| Fixture | Home Assistant device | This physical light, outlet or equipment belongs on the recorded breaker. |
+| Fixture | Home Assistant device | This physical light, outlet or equipment belongs on the recorded circuit. |
 | Fixture | Home Assistant entity | Open the native details for its light, switch, plug or sensor. |
 | Fixture | Photo | A visual reference for the specific fixture or location. |
-| Breaker | Power sensor | The existing sensor measuring the whole circuit, displayed in its own units. |
-| Breaker | Energy sensor | The existing whole-circuit energy counter, displayed as reported. |
+| Circuit | Power sensor | The existing sensor measuring the whole circuit, displayed in its own units. |
+| Circuit | Energy sensor | The existing whole-circuit energy counter, displayed as reported. |
 
 Open a circuit, expand a fixture's **Home Assistant link**, and select a device,
 an entity, or both. Choosing a device immediately lists its entities. Browse or
@@ -200,7 +226,7 @@ collections. Legacy 0.1/0.2 directories still load and import. New link fields a
 photo bundles need version 0.3 or later; restore a pre-upgrade backup before
 downgrading to an older version.
 
-Schema version 3 stores physical breaker records with circuits assigned to handles.
+Schema version 3 stores breaker records with circuits assigned to handles.
 Version 1 and 2 directories and photo bundles load/import directly: existing
 standard circuits become standard bodies, existing tandem pairs become one
 tandem body, and circuit IDs, fixture IDs, photos, notes, monitors, verification

@@ -32,9 +32,22 @@ async def main():
             if (e.panel !== metadata || e.selectedPanel?.name !== "Main panel")
                 throw new Error("Home Assistant panel metadata collision");
         }""")
+        # The breaker and circuit guide shows once per browser, and again on request.
+        guide = page.get_by_role("region", name="Breakers and circuits", exact=True)
+        await guide.wait_for()
+        assert await guide.locator("figure").count() == 3
+        assert await guide.locator("figure button").count() == 0
+        await guide.get_by_role("button", name="Got it", exact=True).click()
+        await page.reload()
+        await page.get_by_role("heading", name="Main panel", exact=True).wait_for()
+        assert await guide.count() == 0
+        await page.get_by_text("More options", exact=True).click()
+        await page.get_by_role("button", name="Breakers and circuits", exact=True).click()
+        await guide.wait_for()
+        await guide.get_by_role("button", name="Got it", exact=True).click()
         await page.screenshot(path=str(OUT / "desktop.png"), full_page=True)
         await page.screenshot(path=str(OUT / "panel-preview.png"))
-        await page.get_by_role("button", name="Find a breaker", exact=True).click()
+        await page.get_by_role("button", name="Find a circuit", exact=True).click()
         search = page.get_by_role("searchbox")
         await search.fill("Workbench")
         assert await page.locator(".result").count() == 1
@@ -43,15 +56,15 @@ async def main():
         await page.get_by_role("button", name="+ Add fixture", exact=True).click()
         await page.get_by_label("Room", exact=True).last.fill("Garage")
         await page.get_by_label("Fixture / location", exact=True).last.fill("Outlet beside entry door")
-        await page.get_by_role("button", name="Save breaker", exact=True).click()
+        await page.get_by_role("button", name="Save circuit", exact=True).click()
         await page.get_by_role("status").filter(has_text="Directory saved").wait_for()
         await page.reload()
         await page.get_by_role("button", name="Rooms", exact=True).click()
         await page.get_by_text("Outlet beside entry door", exact=True).wait_for()
         await page.get_by_role("button", name="Panel", exact=True).click()
-        await page.get_by_role("button", name="Breaker 29A: Storage lights", exact=True).click()
+        await page.get_by_role("button", name="Circuit 29A: Storage lights", exact=True).click()
         await page.get_by_label("Starting space", exact=True).fill("2")
-        await page.get_by_role("button", name="Save breaker", exact=True).click()
+        await page.get_by_role("button", name="Save circuit", exact=True).click()
         await page.locator(".form-error").filter(has_text="Overlapping").wait_for()
         await page.get_by_role("button", name="Close", exact=True).click()
         # A phone sees both sides and all actions without horizontal overflow.
@@ -60,7 +73,7 @@ async def main():
         dimensions = await page.locator("breakerboard-panel").evaluate("e => ({w:e.shadowRoot.querySelector('.app').scrollWidth, client:e.clientWidth})")
         assert dimensions["w"] <= dimensions["client"], dimensions
         # Batch entry uses the same room spelling and adds unique numbered fixtures.
-        await page.get_by_role("button", name="Breaker 1: Kitchen counter", exact=True).click()
+        await page.get_by_role("button", name="Circuit 1: Kitchen counter", exact=True).click()
         assert await page.get_by_label("Mapping verified on (leave blank until checked)").input_value()
         await page.get_by_text("Add numbered fixtures in a batch", exact=True).click()
         await page.get_by_label("Batch room", exact=True).fill("kitchen")
@@ -74,7 +87,7 @@ async def main():
         await page.locator("details").filter(has=page.get_by_text("Notes and checked date", exact=True)).evaluate("e => e.open = true")
         await page.get_by_role("button", name="I checked this today", exact=True).click()
         assert await page.get_by_label("Mapping verified on (leave blank until checked)").input_value()
-        await page.get_by_role("button", name="Save breaker", exact=True).click()
+        await page.get_by_role("button", name="Save circuit", exact=True).click()
         await page.get_by_role("status").filter(has_text="Directory saved").wait_for()
         # The guided queue advances after applying an explicitly verified circuit.
         await page.get_by_role("button", name="Check labels", exact=True).click()
@@ -127,22 +140,22 @@ async def main():
         await viewer.goto(base + "?readonly")
         await viewer.get_by_role("heading", name="Main panel", exact=True).wait_for()
         assert await viewer.get_by_role("button", name="+ New panel", exact=True).count() == 0
-        await viewer.get_by_role("button", name="Breaker 1: Kitchen counter", exact=True).click()
+        await viewer.get_by_role("button", name="Circuit 1: Kitchen counter", exact=True).click()
         await viewer.get_by_role("heading", name="Kitchen counter", exact=True).wait_for()
         assert await viewer.get_by_label("Circuit name", exact=True).count() == 0
         # A second editing device cannot overwrite a newer saved revision.
         other = await context.new_page()
         await other.goto(base)
         await other.get_by_role("heading", name="Main panel", exact=True).wait_for()
-        await page.get_by_role("button", name="Breaker 1: Kitchen counter", exact=True).click()
+        await page.get_by_role("button", name="Circuit 1: Kitchen counter", exact=True).click()
         await page.get_by_label("Circuit name", exact=True).fill("Local unsaved edit")
-        await other.get_by_role("button", name="Breaker 1: Kitchen counter", exact=True).click()
+        await other.get_by_role("button", name="Circuit 1: Kitchen counter", exact=True).click()
         await other.get_by_label("Circuit name", exact=True).fill("Other device saved edit")
-        await other.get_by_role("button", name="Save breaker", exact=True).click()
+        await other.get_by_role("button", name="Save circuit", exact=True).click()
         await other.get_by_role("status").filter(has_text="Directory saved").wait_for()
-        await page.get_by_role("button", name="Save breaker", exact=True).click()
+        await page.get_by_role("button", name="Save circuit", exact=True).click()
         await page.get_by_role("status").filter(has_text="Someone else saved changes").wait_for()
-        assert await page.get_by_role("button", name="Breaker 1: Local unsaved edit", exact=True).count() == 1
+        assert await page.get_by_role("button", name="Circuit 1: Local unsaved edit", exact=True).count() == 1
         # Export keeps the staged edit, and valid imports require an explicit save.
         await page.locator(".more-actions summary").click()
         async with page.expect_download() as export_info:
@@ -156,7 +169,7 @@ async def main():
         page.once("dialog", lambda dialog: dialog.accept())
         await page.locator(".more-actions summary").click()
         await page.get_by_role("button", name="Reload", exact=True).click()
-        await page.get_by_role("button", name="Breaker 1: Other device saved edit", exact=True).wait_for()
+        await page.get_by_role("button", name="Circuit 1: Other device saved edit", exact=True).wait_for()
         page.once("dialog", lambda dialog: dialog.accept())
         await page.locator('input[name="import"]').set_input_files(backup_path)
         await page.get_by_role("status").filter(has_text="Backup imported").wait_for()
@@ -167,8 +180,8 @@ async def main():
         await page.get_by_role("button", name="+ New panel", exact=True).click()
         await page.get_by_label("Panel name", exact=True).fill("Workshop subpanel")
         await page.get_by_role("button", name="Save panel", exact=True).click()
-        await page.get_by_role("heading", name="Label your breakers", exact=True).wait_for()
-        await page.get_by_label("Breaker name", exact=True).first.fill("Workshop lights")
+        await page.get_by_role("heading", name="Label your circuits", exact=True).wait_for()
+        await page.get_by_label("Circuit name", exact=True).first.fill("Workshop lights")
         await page.get_by_label("Amps", exact=True).first.fill("15")
         await page.get_by_role("button", name="Apply labels", exact=True).click()
         await page.get_by_role("heading", name="Workshop subpanel", exact=True).wait_for()
@@ -176,7 +189,7 @@ async def main():
         # Photos, device/entity mappings and whole-circuit monitoring share one workflow.
         await page.get_by_label("Panel", exact=True).select_option("main-panel")
         await page.get_by_role("button", name="Panel", exact=True).click()
-        breaker = page.get_by_role("button", name="Breaker 1: Local unsaved edit", exact=True)
+        breaker = page.get_by_role("button", name="Circuit 1: Local unsaved edit", exact=True)
         assert "350 W" in await breaker.inner_text()
         assert "4567.8 kWh" in await breaker.inner_text()
         await breaker.click()
@@ -207,7 +220,7 @@ async def main():
         await choices.get_by_role("button").tap()
         assert await entity.input_value() == "sensor.counter_plug_power"
         await page.get_by_label("Whole-circuit power sensor", exact=True).fill("sensor.kitchen_circuit_energy")
-        await page.get_by_role("button", name="Save breaker", exact=True).click()
+        await page.get_by_role("button", name="Save circuit", exact=True).click()
         await page.locator(".form-error").filter(has_text="Choose a power sensor").wait_for()
         power = page.get_by_label("Whole-circuit power sensor", exact=True)
         energy = page.get_by_label("Whole-circuit energy sensor", exact=True)
@@ -226,7 +239,7 @@ async def main():
         Image.new("RGB", (100, 80), "gray").save(photo_path)
         await page.locator('[data-photo-input="0"]').set_input_files(photo_path)
         await page.wait_for_function("() => { const img=document.querySelector('breakerboard-panel').shadowRoot.querySelector('.photo-editor img'); return img && img.complete && img.naturalWidth>0; }")
-        await page.get_by_role("button", name="Save breaker", exact=True).click()
+        await page.get_by_role("button", name="Save circuit", exact=True).click()
         await page.get_by_role("status").filter(has_text="Directory saved").wait_for()
         # Incoming HA state changes update readings without adding a smart plug's 30 W.
         await page.locator("breakerboard-panel").evaluate("e => { const current=e._hass; e.hass={...current,states:{...current.states,'sensor.kitchen_circuit_power':{...current.states['sensor.kitchen_circuit_power'],state:'410'}}}; }")
@@ -257,7 +270,7 @@ async def main():
         await page.get_by_role("button", name="Save changes", exact=True).click()
         await page.get_by_role("status").filter(has_text="Directory saved").wait_for()
         await viewer.reload()
-        await viewer.get_by_role("button", name="Breaker 1: Local unsaved edit", exact=True).click()
+        await viewer.get_by_role("button", name="Circuit 1: Local unsaved edit", exact=True).click()
         await viewer.wait_for_function("() => { const img=document.querySelector('breakerboard-panel').shadowRoot.querySelector('dialog img'); return img && img.complete && img.naturalWidth>0; }")
         assert await viewer.get_by_role("button", name="Counter plug power", exact=True).count() == 1
         assert await viewer.get_by_role("button", name="Add photo", exact=True).count() == 0
@@ -266,7 +279,7 @@ async def main():
         await breaker.click()
         await page.get_by_label("Whole-circuit power sensor", exact=True).fill("")
         await page.get_by_label("Whole-circuit energy sensor", exact=True).fill("")
-        await page.get_by_role("button", name="Save breaker", exact=True).click()
+        await page.get_by_role("button", name="Save circuit", exact=True).click()
         await page.get_by_role("status").filter(has_text="Directory saved").wait_for()
         assert not await breaker.locator(".monitor-readings").inner_text()
         # Energy directory and undo must reflect the persisted circuit state.
@@ -285,18 +298,22 @@ async def main():
         physical.on("pageerror", lambda err: errors.append(str(err)))
         await physical.goto(base)
         await physical.get_by_role("heading",name="Main panel",exact=True).wait_for()
-        await physical.get_by_role("button",name="+ Physical breaker",exact=True).click()
+        await physical.get_by_role("button",name="+ Add breaker",exact=True).click()
         await physical.get_by_label("Starting space",exact=True).fill("20")
-        await physical.get_by_label("Hardware type",exact=True).select_option("quad")
+        await physical.get_by_label("Breaker type",exact=True).select_option("quad")
         await physical.get_by_label("Part number",exact=True).fill("Q-TEST-50")
-        await physical.get_by_role("button",name="Save physical breaker",exact=True).click()
+        await physical.get_by_role("button",name="Save breaker",exact=True).click()
         await physical.get_by_label("Available handles",exact=True).select_option("1,2")
         await physical.get_by_role("button",name="Add circuit",exact=True).click()
         await physical.get_by_label("Circuit name",exact=True).fill("Test oven")
-        await physical.get_by_label("Breaker size (amps)",exact=True).fill("50")
-        await physical.get_by_role("button",name="Save breaker",exact=True).click()
-        await physical.get_by_role("button",name="Breaker 20B/22A: Test oven",exact=True).wait_for()
-        await physical.get_by_role("button",name="Physical breaker 20/22, quad",exact=True).click()
+        await physical.get_by_label("Amps (marked on the handle)",exact=True).fill("50")
+        await physical.get_by_role("button",name="Save circuit",exact=True).click()
+        await physical.get_by_role("button",name="Circuit 20B/22A: Test oven",exact=True).wait_for()
+        # To scale: a quad handle is half a space, a tie joins the oven's handles, and every target is at least 44px.
+        quad_body=physical.get_by_role("button",name="Quad breaker · spaces 20/22",exact=True)
+        assert await quad_body.locator(".tie").count()==1
+        assert await physical.locator(".physical-body,.circuit-button,.unmapped-handle").evaluate_all("e=>e.every(x=>x.offsetWidth>=44&&x.offsetHeight>=44)")
+        await quad_body.click()
         assert await physical.get_by_label("Part number",exact=True).input_value()=="Q-TEST-50"
         await physical.get_by_role("button",name="Close",exact=True).click()
         await physical.get_by_role("button",name="Realistic look",exact=True).click()
@@ -308,16 +325,16 @@ async def main():
         assert contrast>=4.5,f"Theme look button contrast is {contrast:.1f}"
         await physical.get_by_role("button",name="Theme look",exact=True).click()
         await physical.locator("breakerboard-panel").evaluate("""e => {e.hass={...e._hass,areas:{kitchen:{name:"Kitchen"}}}}""")
-        await physical.get_by_role("button",name="Breaker 1: Kitchen counter",exact=True).click()
+        await physical.get_by_role("button",name="Circuit 1: Kitchen counter",exact=True).click()
         await physical.get_by_label("Home Assistant area",exact=True).first.select_option("kitchen")
         await physical.locator("details").filter(has=physical.get_by_text("Notes and checked date",exact=True)).evaluate("e=>e.open=true")
         await physical.get_by_role("button",name="I checked this today",exact=True).click()
         date=await physical.get_by_label("Mapping verified on (leave blank until checked)").input_value()
-        await physical.get_by_role("button",name="Save breaker",exact=True).click()
+        await physical.get_by_role("button",name="Save circuit",exact=True).click()
         await physical.get_by_role("status").filter(has_text="Directory saved").wait_for()
-        await physical.get_by_role("button",name="Breaker 1: Kitchen counter",exact=True).click()
+        await physical.get_by_role("button",name="Circuit 1: Kitchen counter",exact=True).click()
         await physical.locator("breakerboard-panel").evaluate("""e => {e.hass={...e._hass,areas:{kitchen:{name:"New kitchen"},other:{name:"Kitchen"}}}}""")
-        await physical.get_by_role("button",name="Save breaker",exact=True).click()
+        await physical.get_by_role("button",name="Save circuit",exact=True).click()
         await physical.get_by_role("status").filter(has_text="Directory saved").wait_for()
         restored=await physical.evaluate("""JSON.parse(localStorage.getItem('breakerboard-demo-v1'))""")
         linked=next(c for b in restored["panels"][0]["breakers"] for c in b["circuits"] if c["id"]=="c-1")
@@ -330,24 +347,24 @@ async def main():
         await physical.get_by_role("button",name="Panel",exact=True).click()
         physical.on("dialog",lambda d: asyncio.ensure_future(d.accept()))
         for space in ("24","26"):
-            await physical.get_by_role("button",name="+ Physical breaker",exact=True).click()
+            await physical.get_by_role("button",name="+ Add breaker",exact=True).click()
             await physical.get_by_label("Starting space",exact=True).fill(space)
-            await physical.get_by_label("Hardware type",exact=True).select_option("tandem")
-            await physical.get_by_role("button",name="Save physical breaker",exact=True).click()
+            await physical.get_by_label("Breaker type",exact=True).select_option("tandem")
+            await physical.get_by_role("button",name="Save breaker",exact=True).click()
             await physical.get_by_role("button",name="Add circuit",exact=True).click()
             await physical.get_by_label("Circuit name",exact=True).fill(f"Half in {space}")
-            await physical.get_by_role("button",name="Save breaker",exact=True).click()
-            await physical.get_by_role("button",name=f"Breaker {space}A: Half in {space}",exact=True).wait_for()
-        await physical.get_by_role("button",name="Physical breaker 26, tandem",exact=True).click()
+            await physical.get_by_role("button",name="Save circuit",exact=True).click()
+            await physical.get_by_role("button",name=f"Circuit {space}A: Half in {space}",exact=True).wait_for()
+        await physical.get_by_role("button",name="Tandem breaker · space 26",exact=True).click()
         assert await physical.get_by_role("button",name="Convert to quad in").all_inner_texts()==["Convert to quad in 24/26","Convert to quad in 26/28"]
         await physical.get_by_role("button",name="Convert to quad in 24/26",exact=True).click()
-        await physical.get_by_role("heading",name="Physical breaker 24/26",exact=True).wait_for()
+        await physical.get_by_role("heading",name="Quad breaker · spaces 24/26",exact=True).wait_for()
         await physical.get_by_role("button",name="Split into two tandems",exact=True).click()
-        await physical.get_by_role("heading",name="Physical breaker 24",exact=True).wait_for()
+        await physical.get_by_role("heading",name="Tandem breaker · space 24",exact=True).wait_for()
         await physical.get_by_role("button",name="Close",exact=True).click()
         for space in ("24","26"):
-            assert await physical.get_by_role("button",name=f"Physical breaker {space}, tandem",exact=True).count()==1
-            assert await physical.get_by_role("button",name=f"Breaker {space}A: Half in {space}",exact=True).count()==1
+            assert await physical.get_by_role("button",name=f"Tandem breaker · space {space}",exact=True).count()==1
+            assert await physical.get_by_role("button",name=f"Circuit {space}A: Half in {space}",exact=True).count()==1
         await physical_context.close()
         assert not errors, errors
         print("PASS: full directory workflows, guided mapping, printing, photo upload/export/restore, read-only photo viewing, device/entity mapping, native entity details and optional live circuit monitors")
